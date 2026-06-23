@@ -1,0 +1,758 @@
+package com.shaulakelo.mazemob
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.shaulakelo.mazemob.data.Achievement
+import com.shaulakelo.mazemob.data.Achievements
+import com.shaulakelo.mazemob.data.AdventureLevel
+import com.shaulakelo.mazemob.data.AdventureLevels
+import com.shaulakelo.mazemob.data.Difficulty
+import com.shaulakelo.mazemob.viewmodel.GameViewModel
+import kotlinx.coroutines.delay
+
+// ── Color Palette ───────────────────────────────────────────────────────────────────
+private val BgDark   = Color(0xFF0D0D1A)
+private val BgCream  = Color(0xFFF5F5F0)
+private val NavyDark = Color(0xFF1A1A2E)
+private val NavyMid  = Color(0xFF666680)
+private val Blue     = Color(0xFF2196F3)
+private val Gold     = Color(0xFFFFC107)
+private val Green    = Color(0xFF4CAF50)
+private val Orange   = Color(0xFFFF9800)
+private val Red      = Color(0xFFF44336)
+private val Purple   = Color(0xFF9C27B0)
+
+
+// ═════════════════════════════════════════════════════════════════════════════
+// SPLASH SCREEN
+// ═════════════════════════════════════════════════════════════════════════════
+@Composable
+fun SplashScreen(onFinished: () -> Unit) {
+    val alpha by animateFloatAsState(
+        targetValue = 1f,
+        animationSpec = tween(durationMillis = 800),
+        label = "splash_alpha"
+    )
+    val scale by animateFloatAsState(
+        targetValue = 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "splash_scale"
+    )
+
+    LaunchedEffect(Unit) {
+        delay(2_000)
+        onFinished()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(listOf(Color(0xFF0D0D1A), Color(0xFF1A1A2E)))
+            )
+            .systemBarsPadding(),
+        contentAlignment = Alignment.Center
+    ){
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.scale(scale).alpha(alpha)
+        ) {
+            Text("🌀", fontSize = 72.sp)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "MAZE MOB",
+                fontSize = 40.sp,
+                fontWeight = FontWeight.Black,
+                color = Color.White,
+                letterSpacing = 6.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Find your way",
+                fontSize = 16.sp,
+                color = Color.White.copy(alpha = 0.6f)
+            )
+        }
+    }
+
+}
+
+
+// ═════════════════════════════════════════════════════════════════════════════
+// HOME SCREEN
+// ═════════════════════════════════════════════════════════════════════════════
+
+@Composable
+fun HomeScreen(
+    onClassic: () -> Unit,
+    onAdventure: () -> Unit,
+    onAchievements: () -> Unit,
+    vm: GameViewModel = viewModel()
+) {
+    val soundMuted by vm.isSoundMuted.collectAsStateWithLifecycle()
+    val musicMuted by vm.isMusicMuted.collectAsStateWithLifecycle()
+    var showSettings by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(BgDark, NavyDark)))
+            .systemBarsPadding()
+    ) {
+        // Settings button top-right
+        IconButton(
+            onClick = { showSettings = true },
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(16.dp)
+        ) {
+            Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
+        }
+
+        Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("🌀", fontSize = 72.sp)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "MAZE MOB",
+                fontSize = 42.sp,
+                fontWeight = FontWeight.Black,
+                color = Color.White,
+                letterSpacing = 6.sp
+            )
+            Text(
+                text = "Trace your way through",
+                fontSize = 15.sp,
+                color = Color.White.copy(alpha = 0.5f),
+                modifier = Modifier.padding(bottom = 52.dp)
+            )
+            // Adventure (levels)
+            HomeButton(
+                label = "🗺️  Adventure",
+                subtitle = "Pick up where you left off",
+                color = Blue,
+                onClick = onAdventure,
+            )
+            Spacer(Modifier.height(16.dp))
+            // Classic (random)
+            HomeButton(
+                label =  "🎲  Classic",
+                subtitle = "Random maze, pure skill",
+                color = Orange,
+                onClick = onClassic,
+                outlined = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeButton(
+    label: String,
+    subtitle: String,
+    color: Color,
+    onClick: () -> Unit,
+    outlined: Boolean = false
+) {
+    if (outlined) {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = Modifier.width(280.dp).height(68.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = color),
+            border = androidx.compose.foundation.BorderStroke(2.dp, color)
+        ) {
+            ButtonContent(label, subtitle, color)
+        }
+    } else {
+        Button(
+            onClick = onClick,
+            modifier = Modifier.width(280.dp).height(68.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = color)
+        ) {
+            ButtonContent(label, subtitle, Color.White)
+        }
+    }
+}
+
+@Composable
+private fun ButtonContent(label: String, subtitle: String, textColor: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = textColor)
+        Text(subtitle, fontSize = 11.sp, color = textColor.copy(alpha = 0.75f))
+    }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ADVENTURE LEVEL SELECT
+// ═════════════════════════════════════════════════════════════════════════════
+
+@Composable
+fun AdventureLevelSelectedScreen(
+    onLevelSelected: (Int) -> Unit,
+    onHome: () -> Unit,
+    vm: GameViewModel = viewModel()
+) {
+    val lastCompleted = vm.prefs.lastCompletedAdventureLevel
+    val nextLevel = vm.prefs.nextAdventureLevel
+
+    Column(
+        modifier = Modifier.fillMaxSize().background(BgDark).systemBarsPadding()
+    ) {
+        // Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onHome) {
+                Icon(Icons.Default.Home, contentDescription = "Home", tint = Color.White)
+            }
+            Text(
+                text = "Adventure",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.weight(1f).padding(start = 8.dp)
+            )
+            Text(
+                text = "Level $nextLevel",
+                fontSize = 14.sp,
+                color = Blue,
+                modifier = Modifier
+                    .background(Blue.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+
+        // Resume banner
+        if (lastCompleted > 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .background(Blue.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                    .clickable { onLevelSelected(nextLevel) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "▶  Resume — Level $nextLevel",
+                    color = Blue,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp
+                )
+                Text("Go →", color = Blue, fontSize = 14.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        // Level grid
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            items(AdventureLevels.all) { level ->
+                val completed = level.number <= lastCompleted
+                val unlocked = level.number <= nextLevel
+                AdventureLevelCell(
+                    level = level,
+                    completed = completed,
+                    unlocked = unlocked,
+                    bestTime = if (completed) vm.prefs.getBestTime(level.number) else null,
+                    onClick = { if (unlocked) onLevelSelected(level.number)}
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdventureLevelCell(
+    level: AdventureLevel,
+    completed: Boolean,
+    unlocked: Boolean,
+    bestTime: Int?,
+    onClick: () -> Unit
+) {
+    val bg = when {
+        completed -> Green
+        unlocked -> when (level.difficulty) {
+            Difficulty.EASY -> Green.copy(alpha = 0.6f)
+            Difficulty.MEDIUM -> Orange.copy(alpha = 0.6f)
+            Difficulty.HARD -> Red.copy(alpha = 0.6f)
+            Difficulty.EXPERT -> Purple.copy(alpha = 0.6f)
+        }
+        else -> Color(0xFF2A2A3A)
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .aspectRatio(1f)
+            .background(bg, RoundedCornerShape(10.dp))
+            .clickable(enabled = unlocked, onClick = onClick)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = if (!unlocked) "🔒" else level.number.toString(),
+                color = Color.White,
+                fontSize = if (!unlocked) 16.sp else 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (completed && bestTime != null) {
+                Text(
+                    text = "%d:%02d".format(bestTime / 60, bestTime % 60),
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 9.sp
+                )
+            }
+        }
+    }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// ACHIEVEMENTS SCREEN
+// ═════════════════════════════════════════════════════════════════════════════
+
+@Composable
+fun AchievementsScreen(
+    onBack: () -> Unit,
+    vm: GameViewModel = viewModel()
+) {
+    val unlocked = vm.prefs.allUnlockedAchievements()
+
+    Column(
+        modifier = Modifier.fillMaxSize().background(BgDark).systemBarsPadding()
+    ) {
+        // Header
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Default.Home, contentDescription = "Back", tint = Color.White)
+            }
+            Text(
+                text = "🏆  Achievements",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.weight(1f).padding(start = 8.dp)
+            )
+            Text(
+                text = "${unlocked.size}/${Achievements.all.size}",
+                color = Gold,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .background(Gold.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+
+        //Best times section
+        val bestTimes = AdventureLevels.all.mapNotNull { lvl ->
+            val t = vm.prefs.getBestTime(lvl.number)
+            if (t != null) Pair(lvl, t) else null
+        }
+        if (bestTimes.isNotEmpty()) {
+            Text(
+                text = "⏱  Best Times",
+                color = Gold,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.height(130.dp)
+            ) {
+                items(bestTimes) { (lvl, time) ->
+                    BestTimeCell(level = lvl.number, seconds = time)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // Achievements list
+        Text(
+            text = "🎖  Awards",
+            color = Gold,
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        LazyColumn(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(Achievements.all) { ach ->
+                AchievementRow(ach = ach, unlocked = ach.id in unlocked)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BestTimeCell(level: Int, seconds: Int) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .background(Gold.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+            .padding(8.dp)
+    ) {
+        Text("Lvl $level", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "%d:%02d".format(seconds / 60, seconds % 60),
+            color = Color.White,
+            fontSize = 14.sp,
+            fontFamily = FontFamily.Monospace
+        )
+    }
+}
+
+@Composable
+private fun AchievementRow(ach: Achievement, unlocked: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (unlocked) Color(0xFF1E3A1E) else Color(0xFF1E1E2E),
+                RoundedCornerShape(12.dp)
+            )
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (unlocked) ach.emoji else "🔒",
+            fontSize = 28.sp,
+            modifier = Modifier.padding(end = 12.dp)
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = ach.title,
+                color = if (unlocked) Color.White else Color.White.copy(alpha = 0.4f),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp
+            )
+            Text(
+                text = ach.description,
+                color = if (unlocked) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.25f),
+                fontSize = 12.sp
+            )
+        }
+        if (unlocked) {
+            Text("✓", color = Green, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// GAME SCREEN  (used for both Adventure and Classic)
+// ═════════════════════════════════════════════════════════════════════════════
+
+@Composable
+fun GameScreen(
+    mode: String,           // "adventure" | "classic"
+    level: Int = 1,         // Adventure only
+    onNext: () -> Unit,
+    onHome: () -> Unit,
+    vm: GameViewModel = viewModel()
+) {
+    val maze by vm.maze.collectAsStateWithLifecycle()
+    val advLevel by vm.adventureLevel.collectAsStateWithLifecycle()
+    val isGenerating by vm.isGenerating.collectAsStateWithLifecycle()
+    val solved by vm.solved.collectAsStateWithLifecycle()
+    val elapsed by vm.elapsedSeconds.collectAsStateWithLifecycle()
+    val turnCount by vm.turnCount.collectAsStateWithLifecycle()
+    val soundMuted by vm.isSoundMuted.collectAsStateWithLifecycle()
+    val musicMuted by vm.isMusicMuted.collectAsStateWithLifecycle()
+    val newAch by vm.newAchievement.collectAsStateWithLifecycle()
+
+    var showSettings by remember { mutableStateOf(false) }
+
+    // Load maze once
+    LaunchedEffect(mode, level) {
+        if (mode == "adventure") vm.loadAdventureLevel(level)
+        else vm.loadClassicMaze()
+    }
+
+    // Win dialog
+    if (solved) {
+        WinDialog(
+            elapsed = elapsed,
+            turnCount = turnCount,
+            advLevel = advLevel,
+            onNext = { vm.resetSolvedFlag(); onNext() },
+            onRetry = {
+                vm.resetSolvedFlag()
+                if (mode == "adventure") vm.loadAdventureLevel(level)
+                else vm.loadClassicMaze()
+            },
+            onHome = { vm.resetSolvedFlag(); onHome() }
+        )
+    }
+
+    // Achievement toast
+    newAch?.let { ach ->
+        LaunchedEffect(ach) {
+            delay(3_000)
+            vm.clearNewAchievement()
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+                .background(Color(0xFF1E3A1E), RoundedCornerShape(12.dp))
+                .padding(12.dp)
+        ) {
+            Text(
+                "${ach.emoji} Achievement unlocked: ${ach.title}",
+                color = Color.White,
+                fontSize = 13.sp
+            )
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().background(BgCream).systemBarsPadding()
+    ) {
+        // ── Top HUD ───────────────────────────────────────────────────────────
+        GameHud(
+            mode = mode,
+            advLevel = advLevel,
+            elapsed = elapsed,
+            turnCount = turnCount,
+            onSettings = { showSettings = true },
+            onHome = onHome,
+            onReplay = {
+                if (mode == "adventure") vm.loadAdventureLevel(level)
+                else vm.loadClassicMaze()
+            }
+        )
+
+        // ── Maze ──────────────────────────────────────────────────────────────
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isGenerating || maze == null) {
+                CircularProgressIndicator(color = Blue)
+            } else {
+                MazeCanvas(
+                    maze =  maze!!,
+                    onSolved = { vm.onMazeSolved() },
+                    onTurn = { vm.incrementTurnCount() },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // ── Target info bar (Adventure only) ─────────────────────────────────
+        advLevel?.let { lvl ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(NavyDark)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                InfoChip("🎯 Target", formatTime(lvl.targetSeconds), Gold)
+                InfoChip("↩ Max Turns", lvl.maxTurns.toString(), Orange)
+                InfoChip(
+                    label = "↩ Turns Used",
+                    value = turnCount.toString(),
+                    color = if (turnCount > lvl.maxTurns) Red else Green
+                )
+            }
+        }
+
+
+    }
+}
+
+// ── Game HUD ──────────────────────────────────────────────────────────────────
+@Composable
+private fun GameHud(
+    mode: String,
+    advLevel: AdventureLevel?,
+    elapsed: Int,
+    turnCount: Int,
+    onSettings: () -> Unit,
+    onHome: () -> Unit,
+    onReplay: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(NavyDark)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        // Home
+        IconButton(onClick = onHome) {
+            Icon(Icons.Default.Home, contentDescription = "Home", tint = Color.White)
+        }
+
+        //Level label
+        Text(
+            text = advLevel?.let { "Lvl ${it.number} · ${it.label}" } ?: "Classic",
+            color = Color.White,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            modifier = Modifier.weight(1f),
+            textAlign = TextAlign.Center
+        )
+
+        // Timer
+        Text(
+            text = formatTime(elapsed),
+            color = Gold,
+            fontSize = 16.sp,
+            fontFamily = FontFamily.Monospace
+        )
+
+        // Replay
+        IconButton(onClick = onReplay) {
+            Icon(Icons.Default.Replay, contentDescription = "Replay", tint = Color.White)
+        }
+
+        // Settings
+        IconButton(onClick = onSettings) {
+            Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun InfoChip(label: String, value: String, color: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp)
+        Text(value, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+// ── Win dialog ────────────────────────────────────────────────────────────────
+
+@Composable
+private fun WinDialog(
+    elapsed: Int,
+    turnCount: Int,
+    advLevel: AdventureLevel?,
+    onNext: () -> Unit,
+    onRetry: () -> Unit,
+    onHome: () -> Unit
+) {
+    val beatTarget = advLevel != null && elapsed <= advLevel.targetSeconds
+    val beatTurns  = advLevel != null && turnCount <= advLevel.maxTurns
+
+    AlertDialog(
+        onDismissRequest = {},
+        containerColor = Color(0xFF1E1E3A),
+        title = {
+            Text(
+                text = if (beatTarget && beatTurns) "🏆 Perfect!" else "🎉 Solved!",
+                color = Gold,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatRow("⏱ Time",   formatTime(elapsed),
+                    if (advLevel != null && beatTarget) Green else Color.White)
+                StatRow("↩ Turns", turnCount.toString(),
+                    if (advLevel != null && beatTurns) Green else Color.White)
+                advLevel?.let {
+                    StatRow("🎯 Target", formatTime(it.targetSeconds), Color.White.copy(alpha = 0.5f))
+                    StatRow("↩ Max",    it.maxTurns.toString(),       Color.White.copy(alpha = 0.5f))
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onNext, colors = ButtonDefaults.buttonColors(containerColor = Blue)) {
+                Text("Next →")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onRetry) { Text("Retry", color = Color.White) }
+                TextButton(onClick = onHome)  { Text("Home",  color = Color.White) }
+            }
+        }
+    )
+}
+
+@Composable
+private fun StatRow(label: String, value: String, valueColor: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+        Text(value, color = valueColor, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    }
+}
+private fun formatTime(secs: Int) = "%02d:%02d".format(secs / 60, secs % 60)
+
+

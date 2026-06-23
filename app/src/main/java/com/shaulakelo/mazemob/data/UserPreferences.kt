@@ -1,0 +1,74 @@
+package com.shaulakelo.mazemob.data
+
+import android.content.Context
+import android.content.SharedPreferences
+
+class UserPreferences(context: Context) {
+    private val prefs: SharedPreferences = context.getSharedPreferences("mazemob_prefs", Context.MODE_PRIVATE)
+
+    var classicCompletedCount: Int
+        get() = prefs.getInt("classic_count", 0)
+        set(v) = prefs.edit().putInt("classic_count", v).apply()
+
+    // ── Sound ─────────────────────────────────────────────────────────────────
+
+    var isSoundMuted: Boolean
+        get() = prefs.getBoolean(KEY_SOUND_MUTED, false)
+        set(value) = prefs.edit().putBoolean(KEY_SOUND_MUTED, value).apply()
+
+    var isMusicMuted: Boolean
+        get() = prefs.getBoolean(KEY_MUSIC_MUTED, false)
+        set(value) = prefs.edit().putBoolean(KEY_MUSIC_MUTED, value).apply()
+
+    // ── Adventure progress ────────────────────────────────────────────────────
+
+    var lastCompletedAdventureLevel: Int
+        get() = prefs.getInt(KEY_LAST_ADV_LEVEL, 0)
+        set(value) = prefs.edit().putInt(KEY_LAST_ADV_LEVEL, value).apply()
+
+    val nextAdventureLevel: Int
+        get() = (lastCompletedAdventureLevel + 1).coerceAtLeast(1)
+
+    fun completeAdventureLevel(level: Int) {
+        if (level > lastCompletedAdventureLevel) lastCompletedAdventureLevel = level
+    }
+
+    // ── Best times (seconds) per adventure level ──────────────────────────────
+
+    fun getBestTime(level: Int): Int? {
+        val  v = prefs.getInt(KEY_BEST_TIME + level, -1)
+        return if (v == -1) null else v
+    }
+
+    fun updateBestTime(level: Int, seconds: Int) {
+        val current = getBestTime(level)
+        if (current == null || seconds < current) {
+            prefs.edit().putInt(KEY_BEST_TIME + level, seconds).apply()
+        }
+    }
+
+    // ── Achievements ──────────────────────────────────────────────────────────
+
+    fun isAchievementUnlocked(id: String): Boolean =
+        prefs.getBoolean(KEY_ACH + id, false)
+
+    fun unlockAchievement(id: String) =
+        prefs.edit().putBoolean(KEY_ACH + id, true).apply()
+
+    fun allUnlockedAchievements(): Set<String> =
+        prefs.all.keys
+            .filter { it.startsWith(KEY_ACH) && prefs.getBoolean(it, false) }
+            .map { it.removePrefix(KEY_ACH) }
+            .toSet()
+
+    // ── Keys ──────────────────────────────────────────────────────────────────
+
+    companion object {
+        private const val KEY_SOUND_MUTED = "sound_muted"
+        private const val KEY_MUSIC_MUTED = "music_muted"
+        private const val KEY_LAST_ADV_LEVEL = "last_adv_level"
+        private const val KEY_BEST_TIME = "best_time_lvl_"
+        private const val KEY_ACH = "ach__"
+    }
+
+}
