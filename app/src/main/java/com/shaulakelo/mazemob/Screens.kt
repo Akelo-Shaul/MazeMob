@@ -603,7 +603,9 @@ fun GameScreen(
                     maze =  maze!!,
                     onSolved = { vm.onMazeSolved() },
                     onTurn = { vm.incrementTurnCount() },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 16.dp)
                 )
             }
         }

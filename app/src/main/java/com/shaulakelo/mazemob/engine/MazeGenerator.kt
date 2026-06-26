@@ -3,7 +3,6 @@ package com.shaulakelo.mazemob.engine
 import com.shaulakelo.mazemob.data.MazeCell
 import com.shaulakelo.mazemob.data.MazeData
 import java.util.Random
-import java.util.Stack
 
 object MazeGenerator {
 
@@ -24,99 +23,74 @@ object MazeGenerator {
             Array(cols) { c -> MazeCell(r, c) }
         }
 
-        // ── Phase 1: Randomised DFS ───────────────────────────────────────────
+        // ── Phase 1: Hybrid DFS / Prim's carving ─────────────────────────────
         //
-        // Instead of always biasing upward + toward-centre (which caused every
-        // maze to look identical — rush to top, end on the right), we pick a
-        // RANDOM preferred direction each generation. This means sometimes the
-        // solution snakes left first, or loops downward before climbing, which
-        // keeps every maze feeling different.
+        // This is the core algorithm that determines maze complexity.
         //
-        // The bias is intentionally mild (1.0–1.8×) so the carver still
-        // explores all areas rather than beelining. Higher complexityFactor
-        // weakens the bias further, pushing toward fully-random DFS where the
-        // solution path meanders unpredictably.
+        // The key insight: how you pick the NEXT cell to carve from determines
+        // the entire character of the maze:
         //
-        // Four possible primary directions: up, down, left, right.
-        // We also choose a random secondary direction for extra variation.
-        val directions = listOf(0, 1, 2, 3).shuffled(rng)  // 0=up,1=down,2=left,3=right
-        val primaryDir   = directions[0]
-        val secondaryDir = directions[1]
+        //   • Pure DFS (always pick the MOST RECENT frontier cell):
+        //     Creates a single long winding river. Few decision points.
+        //     Player can almost wall-follow without thinking.
+        //
+        //   • Pure Prim's (always pick a RANDOM frontier cell):
+        //     Creates a bush — many short branches everywhere, dozens of
+        //     decision points, long parallel dead ends that look like the
+        //     solution. Players must genuinely navigate.
+        //
+        //   • Hybrid (blend via complexityFactor):
+        //     Low factor → lean DFS (longer corridors, manageable)
+        //     High factor → lean Prim's (maximum branches, very confusing)
+        //
+        // We maintain a "frontier" list of cells that are in the maze but
+        // still have unvisited neighbours they can expand into.
+        // At each step: with probability `complexityFactor` pick a RANDOM
+        // frontier cell (Prim's), otherwise pick the LAST one (DFS).
 
-        // At high complexity we reduce bias so DFS is more random
-        val biasMagnitude = when {
-            complexityFactor >= 0.7f -> 1.1f
-            complexityFactor >= 0.4f -> 1.3f
-            complexityFactor >= 0.2f -> 1.6f
-            else                     -> 1.8f
-        }
+        val visited = Array(rows) { BooleanArray(cols) { false } }
+        visited[startRow][startCol] = true
 
-        grid[startRow][startCol].visited = true
-        val stack = Stack<MazeCell>()
-        stack.push(grid[startRow][startCol])
+        // Frontier: cells that are in-maze and still have unvisited neighbours
+        val frontier = mutableListOf<Pair<Int, Int>>()
+        frontier.add(Pair(startRow, startCol))
 
-        while (stack.isNotEmpty()) {
-            val current = stack.peek()
-            val neighbors = unvisitedNeighbours(current, grid, rows, cols)
-            if (neighbors.isEmpty()) {
-                stack.pop()
+        while (frontier.isNotEmpty()) {
+            // Pick cell: DFS (last = stack) vs Prim's (random) by complexityFactor
+            val pickIdx = if (rng.nextFloat() > complexityFactor) {
+                frontier.size - 1          // DFS: always extend the deepest path
             } else {
-                val weights = neighbors.map { n ->
-                    var w = 1.0f
-                    // Primary direction preference
-                    val isPrimary = when (primaryDir) {
-                        0 -> n.row < current.row   // up
-                        1 -> n.row > current.row   // down
-                        2 -> n.col < current.col   // left
-                        else -> n.col > current.col // right
-                    }
-                    if (isPrimary) w *= biasMagnitude
-                    // Secondary direction gets a smaller boost
-                    val isSecondary = when (secondaryDir) {
-                        0 -> n.row < current.row
-                        1 -> n.row > current.row
-                        2 -> n.col < current.col
-                        else -> n.col > current.col
-                    }
-                    if (isSecondary) w *= (1f + (biasMagnitude - 1f) * 0.4f)
-                    w
-                }
-                val next = weightedPick(neighbors, weights, rng)
-                removeWall(current, next)
-                next.visited = true
-                stack.push(next)
+                rng.nextInt(frontier.size) // Prim's: pick any frontier cell
             }
+
+            val (r, c) = frontier[pickIdx]
+            val unvisited = getUnvisited(r, c, visited, rows, cols)
+
+            if (unvisited.isEmpty()) {
+                // This cell has no more unvisited neighbours — retire it
+                frontier.removeAt(pickIdx)
+                continue
+            }
+
+            // Pick a random unvisited neighbour and carve to it
+            val (nr, nc) = unvisited[rng.nextInt(unvisited.size)]
+            removeWall(grid[r][c], grid[nr][nc])
+            visited[nr][nc] = true
+            frontier.add(Pair(nr, nc))
         }
 
-        grid.forEach { row -> row.forEach { it.visited = false } }
-
-        // ── Phase 2: Pick end — far from start, forces full traversal ─────────
+        // ── Phase 2: Pick end — BFS distance, top 35% most distant ───────────
         //
-        // Pick from ALL edges (top, left, right) filtering to top-40% most
-        // distant by maze-path BFS. We also avoid always picking the same
-        // quadrant by shuffling candidates within the top pool.
+        // Candidates are all non-corner cells on top / left / right edges.
+        // BFS from start gives actual maze-path distances. We pick randomly
+        // from the top 35% most distant so the exit is never trivially close,
+        // and varies across all three edges (not always the right side).
         val endCell = pickEngagingEnd(rows, cols, startRow, startCol, grid, rng)
         val endRow = endCell.first
         val endCol = endCell.second
 
-        // Open the boundary wall at the end cell so the path can exit
+        // Open the boundary wall at the exit cell
         openBoundaryWall(endRow, endCol, rows, cols, grid)
-
-        // ── Phase 3: Dead-end extensions (always enabled) ─────────────────────
-        //
-        // Even at low complexity we extend dead ends so the maze has visible
-        // branches — without this, pure DFS produces a single winding river
-        // with no real decision points.
-        val extensionCount = (rows * (complexityFactor.coerceAtLeast(0.35f)) * 1.2f)
-            .toInt().coerceAtLeast(3)
-        extendDeadEnds(grid, rows, cols, extensionCount, rng, endRow, endCol)
-
-        // ── Phase 4: Junction enrichment ─────────────────────────────────────
-        //
-        // Add extra openings across the WHOLE maze (not just the middle third)
-        // to guarantee multiple plausible-looking routes at any difficulty.
-        val junctionTarget = ((rows * cols) * 0.08f * complexityFactor.coerceAtLeast(0.3f)).toInt()
-        addStrategicJunctions(grid, rows, cols, junctionTarget, rng, startRow, startCol, endRow, endCol)
 
         return MazeData(
             rows     = rows,
@@ -129,16 +103,19 @@ object MazeGenerator {
         )
     }
 
-    // ── Weighted random pick ──────────────────────────────────────────────────
+    // ── Unvisited neighbours of (r, c) ────────────────────────────────────────
 
-    private fun weightedPick(items: List<MazeCell>, weights: List<Float>, rng: Random): MazeCell {
-        val total = weights.sum()
-        var r = rng.nextFloat() * total
-        for (i in items.indices) {
-            r -= weights[i]
-            if (r <= 0f) return items[i]
-        }
-        return items.last()
+    private fun getUnvisited(
+        r: Int, c: Int,
+        visited: Array<BooleanArray>,
+        rows: Int, cols: Int
+    ): List<Pair<Int, Int>> {
+        val result = mutableListOf<Pair<Int, Int>>()
+        if (r > 0        && !visited[r - 1][c]) result += Pair(r - 1, c)
+        if (r < rows - 1 && !visited[r + 1][c]) result += Pair(r + 1, c)
+        if (c > 0        && !visited[r][c - 1]) result += Pair(r, c - 1)
+        if (c < cols - 1 && !visited[r][c + 1]) result += Pair(r, c + 1)
+        return result
     }
 
     // ── End-cell selection: maximise maze path length ─────────────────────────
@@ -149,16 +126,15 @@ object MazeGenerator {
         grid: Array<Array<MazeCell>>,
         rng: Random
     ): Pair<Int, Int> {
-        // Candidate edge cells (top row, left col, right col — no corners)
+        // All non-corner edge cells on top / left / right edges
         val candidates = mutableListOf<Pair<Int, Int>>()
         for (c in 1 until cols - 1) candidates += Pair(0, c)
         for (r in 1 until rows - 1) candidates += Pair(r, 0)
         for (r in 1 until rows - 1) candidates += Pair(r, cols - 1)
 
-        // BFS from start to measure actual maze distances
+        // BFS from start — actual maze-path distances
         val dist = bfsDist(startRow, startCol, grid, rows, cols)
 
-        // Score each candidate by maze distance (higher = better)
         val scored = candidates.mapNotNull { (r, c) ->
             val d = dist[r][c]
             if (d < 0) null else Pair(d, Pair(r, c))
@@ -166,7 +142,7 @@ object MazeGenerator {
 
         if (scored.isEmpty()) return candidates[rng.nextInt(candidates.size)]
 
-        // Pick randomly from the top 35% most-distant candidates
+        // Random pick from top 35% most-distant candidates
         val poolSize = (scored.size * 0.35f).toInt().coerceAtLeast(1)
         return scored[rng.nextInt(poolSize)].second
     }
@@ -212,125 +188,7 @@ object MazeGenerator {
         }
     }
 
-    // ── Dead-end extension: grow short stubs into long false corridors ─────────
-
-    private fun extendDeadEnds(
-        grid: Array<Array<MazeCell>>,
-        rows: Int, cols: Int,
-        count: Int,
-        rng: Random,
-        endRow: Int, endCol: Int
-    ) {
-        // Find all dead ends that are not the end cell
-        val deadEnds = mutableListOf<MazeCell>()
-        for (r in 0 until rows) for (c in 0 until cols) {
-            val cell = grid[r][c]
-            if (cell.isDeadEnd() && !(r == endRow && c == endCol)) deadEnds.add(cell)
-        }
-        deadEnds.shuffle(rng)
-
-        var extended = 0
-        for (seed in deadEnds) {
-            if (extended >= count) break
-            // Walk from this dead end into uncarved neighbours, creating a new
-            // branch.  Minimum extension length = 2 so the branch is visible.
-            var current = seed
-            var steps = 0
-            val maxSteps = (rows / 3).coerceAtLeast(3)
-
-            while (steps < maxSteps) {
-                val walled = walledNeighbours(current, grid, rows, cols)
-                if (walled.isEmpty()) break
-                val next = walled[rng.nextInt(walled.size)]
-                removeWall(current, next)
-                current = next
-                steps++
-            }
-            if (steps > 0) extended++
-        }
-    }
-
-    // ── Strategic junction addition near maze centre ───────────────────────────
-
-    private fun addStrategicJunctions(
-        grid: Array<Array<MazeCell>>,
-        rows: Int, cols: Int,
-        target: Int,
-        rng: Random,
-        startRow: Int, startCol: Int,
-        endRow: Int, endCol: Int
-    ) {
-        // Spread junctions across the entire maze (not just middle third)
-        // so that branches appear everywhere and the maze feels genuinely complex.
-        var added = 0
-        var attempts = 0
-        val maxAttempts = target * 10
-
-        while (added < target && attempts < maxAttempts) {
-            attempts++
-            val r = 1 + rng.nextInt(rows - 2)
-            val c = 1 + rng.nextInt(cols - 2)
-            val cell = grid[r][c]
-
-            // Don't touch start or end cells
-            if (r == startRow && c == startCol) continue
-            if (r == endRow   && c == endCol)   continue
-
-            val direction = rng.nextInt(4)
-            when (direction) {
-                0 -> if (r > 0 && cell.wallTop && grid[r-1][c].wallBottom) {
-                    cell.wallTop = false; grid[r-1][c].wallBottom = false; added++
-                }
-                1 -> if (r < rows-1 && cell.wallBottom && grid[r+1][c].wallTop) {
-                    cell.wallBottom = false; grid[r+1][c].wallTop = false; added++
-                }
-                2 -> if (c > 0 && cell.wallLeft && grid[r][c-1].wallRight) {
-                    cell.wallLeft = false; grid[r][c-1].wallRight = false; added++
-                }
-                3 -> if (c < cols-1 && cell.wallRight && grid[r][c+1].wallLeft) {
-                    cell.wallRight = false; grid[r][c+1].wallLeft = false; added++
-                }
-            }
-        }
-    }
-
-    // ── Neighbours with all walls intact (carveable) ──────────────────────────
-
-    private fun walledNeighbours(
-        cell: MazeCell,
-        grid: Array<Array<MazeCell>>,
-        rows: Int,
-        cols: Int
-    ): List<MazeCell> {
-        val (r, c) = cell.row to cell.col
-        val result = mutableListOf<MazeCell>()
-        // A neighbour is carveable if ALL four of its walls are still up
-        // (i.e. it hasn't been visited by any previous carve pass)
-        if (r > 0        && grid[r-1][c].run { wallTop && wallBottom && wallLeft && wallRight }) result += grid[r-1][c]
-        if (r < rows - 1 && grid[r+1][c].run { wallTop && wallBottom && wallLeft && wallRight }) result += grid[r+1][c]
-        if (c > 0        && grid[r][c-1].run { wallTop && wallBottom && wallLeft && wallRight }) result += grid[r][c-1]
-        if (c < cols - 1 && grid[r][c+1].run { wallTop && wallBottom && wallLeft && wallRight }) result += grid[r][c+1]
-        return result
-    }
-
-    // ── Unvisited neighbours (DFS phase) ─────────────────────────────────────
-
-    private fun unvisitedNeighbours(
-        cell: MazeCell,
-        grid: Array<Array<MazeCell>>,
-        rows: Int,
-        cols: Int
-    ): List<MazeCell> {
-        val (r, c) = cell.row to cell.col
-        val result = mutableListOf<MazeCell>()
-        if (r > 0        && !grid[r-1][c].visited) result += grid[r-1][c]
-        if (r < rows - 1 && !grid[r+1][c].visited) result += grid[r+1][c]
-        if (c > 0        && !grid[r][c-1].visited) result += grid[r][c-1]
-        if (c < cols - 1 && !grid[r][c+1].visited) result += grid[r][c+1]
-        return result
-    }
-
-    // ── Wall removal between adjacent cells ───────────────────────────────────
+    // ── Wall removal between two adjacent cells ───────────────────────────────
 
     private fun removeWall(a: MazeCell, b: MazeCell) {
         val dr = b.row - a.row
