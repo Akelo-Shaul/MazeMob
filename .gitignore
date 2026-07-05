@@ -13,3 +13,10 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Google Cloud Service Account / API JSON Keys
+/*.json
+*key*.json
+*credentials*.json
+*service-account*.json
+
