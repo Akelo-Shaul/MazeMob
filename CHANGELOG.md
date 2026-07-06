@@ -5,6 +5,93 @@ Format: `[Date] — Description · Files Changed`
 
 ---
 
+## [2026-07-06] — Session 5: AdMob Interstitial Ads + UMP Privacy Consent
+
+> **Branch:** `ads-feature`
+
+### Overview
+
+Integrated Google AdMob full-screen interstitial ads between every level completion, plus Google User Messaging Platform (UMP) for GDPR (EEA/UK) and US state privacy consent. Ads show when the user taps **Next →** in the win dialog (Classic and Adventure). If no ad is loaded, gameplay proceeds without blocking.
+
+### Ad configuration
+
+| Setting | Value |
+|---------|-------|
+| Ad network | Google AdMob |
+| Format | Interstitial |
+| Trigger | WinDialog **Next →** after every level solve |
+| Frequency | Every level (no cap) |
+| Production App ID | `ca-app-pub-5747363774831713~5130602397` |
+| Production interstitial unit | `ca-app-pub-5747363774831713/4735850721` |
+| Debug IDs | Google official test IDs (auto in debug builds) |
+
+### Code changes
+
+#### New: `ads/ConsentManager.kt`
+- `gatherConsent()` — requests UMP consent info on launch; shows GDPR/US initial consent form when required
+- `isPrivacyOptionsRequired()` — checks if in-app privacy options entry point is needed
+- `showPrivacyOptionsForm()` — opens privacy options form from Settings
+
+#### New: `ads/InterstitialAdManager.kt`
+- Preloads interstitial after `MobileAds.initialize()`
+- `showIfReady(activity, onComplete)` — shows ad or proceeds immediately if not cached
+- Reloads next ad after dismiss or show failure (fail-open design)
+
+#### Updated: `MainActivity.kt`
+- Creates `InterstitialAdManager` and passes it to `MazeApp`
+- Initialization order: UI → `ConsentManager.gatherConsent()` → `MobileAds.initialize()` → `loadAd()`
+
+#### Updated: `Screens.kt`
+- `GameScreen` accepts `adManager` parameter; hooks WinDialog **Next →** to `showIfReady()`
+- New `SettingsDialog` composable with **Privacy choices** button (UMP privacy options entry point)
+- Settings dialog wired on HomeScreen and GameScreen
+- Fixed HomeScreen settings icon alignment (top-right, was incorrectly centered)
+
+#### Build & manifest
+- `gradle/libs.versions.toml` — added `play-services-ads` (24.4.0) and `user-messaging-platform` (3.2.0)
+- `app/build.gradle.kts` — ad dependencies, `buildConfig = true`, test IDs in `debug`, production IDs in `release`
+- `AndroidManifest.xml` — AdMob App ID via `${admobAppId}` meta-data placeholder
+
+#### Documentation & policy
+- **New:** `ADMOB_SETUP.md` — comprehensive AdMob, UMP, Play Console, testing, and troubleshooting guide
+- **Updated:** `DOCUMENTATION.md` — Section 15 (Advertising & Monetization), directory structure, architecture diagram, screen details
+- **Updated:** `PRIVACY_POLICY.md` — interstitial ads between levels, UMP consent for EEA/UK, Google ad settings opt-out link
+
+### AdMob console setup (external, documented in ADMOB_SETUP.md)
+
+- App registered manually in AdMob (closed testing — not publicly searchable on Play Store)
+- Interstitial ad unit created
+- European regulations (GDPR) message — configure and publish in Privacy & messaging
+- US states message — configure and publish; requires in-app privacy options entry point (implemented in Settings)
+- App status "Requires review" is expected during closed testing
+
+### Play Console (already configured)
+
+- Privacy policy URL
+- Ads declaration (contains ads)
+- Data safety form updated for AdMob
+
+### Testing notes
+
+- **Debug (Android Studio Run):** Uses Google test ad IDs automatically; solve maze → tap Next → to see test interstitial
+- **Release (signed AAB):** Uses production IDs; register device as AdMob test device before clicking real ads
+- New ad units may take up to 1 hour before fill stabilizes
+
+**Files changed:**
+- `gradle/libs.versions.toml`
+- `app/build.gradle.kts`
+- `app/src/main/AndroidManifest.xml`
+- `app/src/main/java/com/shaulakelo/mazemob/ads/ConsentManager.kt` *(new)*
+- `app/src/main/java/com/shaulakelo/mazemob/ads/InterstitialAdManager.kt` *(new)*
+- `app/src/main/java/com/shaulakelo/mazemob/MainActivity.kt`
+- `app/src/main/java/com/shaulakelo/mazemob/Screens.kt`
+- `PRIVACY_POLICY.md`
+- `ADMOB_SETUP.md` *(new)*
+- `DOCUMENTATION.md`
+- `CHANGELOG.md`
+
+---
+
 ## [2026-06-26] — Session 4: Maze Padding / Spacing to the Sides
 
 ### Problem Identified

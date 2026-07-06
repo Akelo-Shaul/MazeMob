@@ -22,6 +22,7 @@
 12. [User Preferences (Persistence)](#12-user-preferences-persistence)
 13. [UI Theme & Design System](#13-ui-theme--design-system)
 14. [Edge-to-Edge & System Bar Handling](#14-edge-to-edge--system-bar-handling)
+15. [Advertising & Monetization](#15-advertising--monetization)
 
 ---
 
@@ -46,6 +47,7 @@ Core design goals:
 ┌─────────────────────────────────────┐
 │          Compose UI Layer           │
 │  Screens.kt · MazeCanvas.kt        │
+│  SettingsDialog · WinDialog         │
 └────────────────┬────────────────────┘
                  │ collectAsStateWithLifecycle
 ┌────────────────▼────────────────────┐
@@ -57,6 +59,12 @@ Core design goals:
 │       Engine & Data Layer           │
 │  MazeGenerator · MazeData          │
 │  AdventureLevels · UserPreferences  │
+└─────────────────────────────────────┘
+
+┌─────────────────────────────────────┐
+│     Ads Layer (ads-feature)         │
+│  ConsentManager · InterstitialAdManager │
+│  Initialized in MainActivity        │
 └─────────────────────────────────────┘
 ```
 
@@ -70,9 +78,13 @@ Core design goals:
 
 ```
 app/src/main/java/com/shaulakelo/mazemob/
-├── MainActivity.kt          — App entry point, NavHost setup
-├── Screens.kt               — All Compose screens and UI components
+├── MainActivity.kt          — App entry point, NavHost, AdMob/UMP initialization
+├── Screens.kt               — All Compose screens, WinDialog, SettingsDialog
 ├── MazeCanvas.kt            — Custom Canvas maze renderer + gesture input
+│
+├── ads/
+│   ├── ConsentManager.kt        — UMP GDPR/US consent + privacy options entry point
+│   └── InterstitialAdManager.kt — Interstitial preload, show, reload
 │
 ├── data/
 │   ├── MazeCell.kt          — Cell model (walls, visited flag, helpers)
@@ -123,7 +135,7 @@ Splash → Home ─┬─ Classic Game (loops on Next)
 
 #### HomeScreen
 - Centered logo + two mode buttons (Adventure filled, Classic outlined)
-- Settings icon button — opens settings state (wired for future settings dialog)
+- Settings icon button (top-right) — opens `SettingsDialog` with **Privacy choices** when required by UMP
 
 #### AdventureLevelSelectedScreen
 - 4-column grid of level cells colour-coded by difficulty:
@@ -137,7 +149,15 @@ Splash → Home ─┬─ Classic Game (loops on Next)
 - Centre: Maze canvas (fills available space)
 - Bottom bar (Adventure only): Target time, max turns, turns used
 - Win dialog on solve (shows time, turns, vs targets)
+- **Interstitial ad** on WinDialog **Next →** (if ad is preloaded; otherwise proceeds immediately)
 - Achievement toast on unlock (3-second auto-dismiss)
+- Settings icon opens `SettingsDialog` with **Privacy choices** (when UMP requires it)
+
+#### SettingsDialog
+- Shared dialog on HomeScreen and GameScreen
+- **Privacy choices** button — calls `ConsentManager.showPrivacyOptionsForm()` (visible only when UMP `PrivacyOptionsRequirementStatus.REQUIRED`)
+- Required for US state regulations entry point and GDPR "Manage options"
+- Shows "No settings available." when privacy choices are not required for the user's region
 
 #### AchievementsScreen
 - Best times grid (3-column)
@@ -374,3 +394,96 @@ WindowCompat.getInsetsController(window, window.decorView).apply {
 ```
 
 **Content padding** — each screen root uses `.systemBarsPadding()` to avoid content being hidden under system bars.
+
+---
+
+## 15. Advertising & Monetization
+
+> Full setup guide: [`ADMOB_SETUP.md`](ADMOB_SETUP.md)  
+> **Branch:** `ads-feature`
+
+### Overview
+
+MazeMob uses **Google AdMob interstitial ads** shown between level completions. Privacy is handled by Google's **User Messaging Platform (UMP)** for GDPR (EEA/UK) and US state regulations.
+
+| Setting | Value |
+|---------|-------|
+| Ad format | Interstitial (full-screen) |
+| Trigger | WinDialog **Next →** only (every level completion) |
+| Modes | Classic and Adventure |
+| Fail behaviour | Proceed to next level if ad not loaded |
+| Debug IDs | Google official test IDs |
+| Release IDs | `ca-app-pub-5747363774831713~5130602397` (app) / `.../4735850721` (interstitial) |
+
+### Initialization flow (`MainActivity.kt`)
+
+```
+onCreate()
+  ├── InterstitialAdManager(applicationContext)
+  ├── setContent { MazeApp(interstitialAdManager) }
+  └── ConsentManager.gatherConsent(activity) {
+          MobileAds.initialize(activity) {
+              interstitialAdManager.loadAd()
+          }
+      }
+```
+
+### Ad trigger flow (`Screens.kt` → `GameScreen` → `WinDialog`)
+
+```
+User taps "Next →"
+  → adManager.showIfReady(activity) {
+        vm.resetSolvedFlag()
+        onNext()   // navigate to next maze/level
+    }
+```
+
+Ads are **not** shown on Retry, Home, or level select.
+
+### ConsentManager (`ads/ConsentManager.kt`)
+
+| Method | When used |
+|--------|-----------|
+| `gatherConsent()` | App launch — shows GDPR/US initial consent if required |
+| `isPrivacyOptionsRequired()` | Settings dialog — decides whether to show Privacy choices |
+| `showPrivacyOptionsForm()` | Settings → Privacy choices — re-open privacy options |
+
+Consent message content is configured in **AdMob → Privacy & messaging**, not in app code.
+
+### InterstitialAdManager (`ads/InterstitialAdManager.kt`)
+
+- Preloads one interstitial after SDK init
+- `showIfReady()` displays cached ad or skips immediately
+- Reloads next ad after dismiss or show failure
+- Reads ad unit ID from `BuildConfig.INTERSTITIAL_AD_UNIT_ID`
+
+### Build configuration
+
+| Build type | App ID | Interstitial unit |
+|------------|--------|-------------------|
+| `debug` | Google test App ID | Google test interstitial |
+| `release` | Production App ID | Production interstitial |
+
+See `app/build.gradle.kts` and `AndroidManifest.xml` (`${admobAppId}`).
+
+### Dependencies
+
+| Library | Version |
+|---------|---------|
+| `play-services-ads` | 24.4.0 |
+| `user-messaging-platform` | 3.2.0 |
+
+### Testing from Android Studio
+
+Running the default **debug** variant shows **Google test ads** — no extra configuration needed. Solve a maze and tap **Next →**.
+
+For **release** builds with real IDs, register the device as a test device in AdMob before clicking ads.
+
+### External setup required
+
+| Platform | Item |
+|----------|------|
+| AdMob | App registered, interstitial ad unit created, GDPR + US messages published |
+| Play Console | Privacy policy URL, ads declaration, data safety (completed) |
+
+See [`ADMOB_SETUP.md`](ADMOB_SETUP.md) for step-by-step AdMob and Play Console instructions.
