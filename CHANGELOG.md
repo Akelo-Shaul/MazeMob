@@ -5,6 +5,17 @@ Format: `[Date] — Description · Files Changed`
 
 ---
 
+## [2026-07-06] — Ignore Android Studio `.idea` directory
+
+### Change
+Replaced partial `.idea` path ignores with a single `.idea/` entry in `.gitignore` and removed previously tracked IDE config files from the repository. Local Android Studio settings remain on disk but are no longer versioned.
+
+**Files changed:**
+- `.gitignore`
+- `.idea/` *(removed from git tracking)*
+
+---
+
 ## [2026-07-06] — Session 5: AdMob Interstitial Ads + UMP Privacy Consent
 
 > **Branch:** `ads-feature`
