@@ -5,47 +5,50 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.google.android.gms.ads.MobileAds
+import com.shaulakelo.mazemob.ads.ConsentManager
+import com.shaulakelo.mazemob.ads.InterstitialAdManager
 import com.shaulakelo.mazemob.ui.theme.MazeMobTheme
 import com.shaulakelo.mazemob.viewmodel.GameViewModel
 
 class MainActivity : ComponentActivity() {
+
+    private lateinit var interstitialAdManager: InterstitialAdManager
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Make status bar icons dark so they're visible on light screens
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
         }
+
+        interstitialAdManager = InterstitialAdManager(applicationContext)
+
         setContent {
-//            MazeMobTheme {
-//                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-//                    Greeting(
-//                        name = "Android",
-//                        modifier = Modifier.padding(innerPadding)
-//                    )
-//                }
-//            }
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    MazeApp()
+                    MazeApp(interstitialAdManager)
                 }
+            }
+        }
+
+        ConsentManager.gatherConsent(this) {
+            MobileAds.initialize(this) {
+                interstitialAdManager.loadAd()
             }
         }
     }
@@ -80,7 +83,7 @@ private object Routes {
 }
 
 @Composable
-fun MazeApp() {
+fun MazeApp(interstitialAdManager: InterstitialAdManager) {
     val navController = rememberNavController()
 
     // Shared ViewModel across all screens so prefs/state are consistent
@@ -139,6 +142,7 @@ fun MazeApp() {
                     }
                 },
                 onHome = { navController.popBackStack(Routes.HOME, inclusive = false) },
+                adManager = interstitialAdManager,
                 vm     = vm
             )
         }
@@ -167,6 +171,7 @@ fun MazeApp() {
                     }
                 },
                 onHome = { navController.popBackStack(Routes.HOME, inclusive = false) },
+                adManager = interstitialAdManager,
                 vm     = vm
             )
         }

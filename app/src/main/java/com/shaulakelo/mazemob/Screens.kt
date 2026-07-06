@@ -1,5 +1,6 @@
 package com.shaulakelo.mazemob
 
+import android.app.Activity
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -41,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -51,6 +53,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.shaulakelo.mazemob.ads.ConsentManager
+import com.shaulakelo.mazemob.ads.InterstitialAdManager
 import com.shaulakelo.mazemob.data.Achievement
 import com.shaulakelo.mazemob.data.Achievements
 import com.shaulakelo.mazemob.data.AdventureLevel
@@ -141,6 +145,14 @@ fun HomeScreen(
     val soundMuted by vm.isSoundMuted.collectAsStateWithLifecycle()
     val musicMuted by vm.isMusicMuted.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
+    val activity = LocalContext.current as? Activity
+
+    if (showSettings) {
+        SettingsDialog(
+            activity = activity,
+            onDismiss = { showSettings = false }
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -152,7 +164,7 @@ fun HomeScreen(
         IconButton(
             onClick = { showSettings = true },
             modifier = Modifier
-                .align(Alignment.Center)
+                .align(Alignment.TopEnd)
                 .padding(16.dp)
         ) {
             Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
@@ -517,8 +529,10 @@ fun GameScreen(
     level: Int = 1,         // Adventure only
     onNext: () -> Unit,
     onHome: () -> Unit,
+    adManager: InterstitialAdManager,
     vm: GameViewModel = viewModel()
 ) {
+    val activity = LocalContext.current as? Activity
     val maze by vm.maze.collectAsStateWithLifecycle()
     val advLevel by vm.adventureLevel.collectAsStateWithLifecycle()
     val isGenerating by vm.isGenerating.collectAsStateWithLifecycle()
@@ -530,6 +544,13 @@ fun GameScreen(
     val newAch by vm.newAchievement.collectAsStateWithLifecycle()
 
     var showSettings by remember { mutableStateOf(false) }
+
+    if (showSettings) {
+        SettingsDialog(
+            activity = activity,
+            onDismiss = { showSettings = false }
+        )
+    }
 
     // Load maze once
     LaunchedEffect(mode, level) {
@@ -543,7 +564,17 @@ fun GameScreen(
             elapsed = elapsed,
             turnCount = turnCount,
             advLevel = advLevel,
-            onNext = { vm.resetSolvedFlag(); onNext() },
+            onNext = {
+                val proceed = {
+                    vm.resetSolvedFlag()
+                    onNext()
+                }
+                if (activity != null) {
+                    adManager.showIfReady(activity, proceed)
+                } else {
+                    proceed()
+                }
+            },
             onRetry = {
                 vm.resetSolvedFlag()
                 if (mode == "adventure") vm.loadAdventureLevel(level)
@@ -756,5 +787,45 @@ private fun StatRow(label: String, value: String, valueColor: Color) {
     }
 }
 private fun formatTime(secs: Int) = "%02d:%02d".format(secs / 60, secs % 60)
+
+// ── Settings dialog ───────────────────────────────────────────────────────────
+
+@Composable
+private fun SettingsDialog(
+    activity: Activity?,
+    onDismiss: () -> Unit
+) {
+    val showPrivacyChoices = activity?.let { ConsentManager.isPrivacyOptionsRequired(it) } == true
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1E1E3A),
+        title = {
+            Text("Settings", color = Gold, fontWeight = FontWeight.Bold)
+        },
+        text = {
+            if (showPrivacyChoices && activity != null) {
+                TextButton(
+                    onClick = {
+                        ConsentManager.showPrivacyOptionsForm(activity) { onDismiss() }
+                    }
+                ) {
+                    Text("Privacy choices", color = Color.White, fontSize = 15.sp)
+                }
+            } else {
+                Text(
+                    "No settings available.",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 14.sp
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = Blue)
+            }
+        }
+    )
+}
 
 
