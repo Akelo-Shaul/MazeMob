@@ -7,7 +7,8 @@ import com.shaulakelo.mazemob.data.Achievement
 import com.shaulakelo.mazemob.data.Achievements
 import com.shaulakelo.mazemob.data.AdventureLevel
 import com.shaulakelo.mazemob.data.AdventureLevels
-import com.shaulakelo.mazemob.data.MazeData
+import com.shaulakelo.mazemob.data.Maze
+import com.shaulakelo.mazemob.data.MazeShape
 import com.shaulakelo.mazemob.data.UserPreferences
 import com.shaulakelo.mazemob.engine.MazeGenerator
 import kotlinx.coroutines.Dispatchers
@@ -25,8 +26,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // ── Maze state ────────────────────────────────────────────────────────────
 
-    private val _maze = MutableStateFlow<MazeData?>(null)
-    val maze: StateFlow<MazeData?> = _maze.asStateFlow()
+    private val _maze = MutableStateFlow<Maze?>(null)
+    val maze: StateFlow<Maze?> = _maze.asStateFlow()
 
     private val _adventureLevel = MutableStateFlow<AdventureLevel?>(null)
     val adventureLevel: StateFlow<AdventureLevel?> = _adventureLevel.asStateFlow()
@@ -69,6 +70,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var currentMode: String = "adventure"
     private var currentLevel: Int = 1
 
+    private companion object {
+        // Every shape appears in Classic so it isn't always a square.
+        val CLASSIC_SHAPES = listOf(
+            MazeShape.Square,
+            MazeShape.Circle,
+            MazeShape.Diamond
+        )
+    }
+
     // ═════════════════════════════════════════════════════════════════════════
     // Load
     // ═════════════════════════════════════════════════════════════════════════
@@ -80,22 +90,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val spec = AdventureLevels.byNumber(levelNumber) ?: return
         _adventureLevel.value = spec
         generateMaze(
-            rows = AdventureLevels.ROWS,
-            cols = AdventureLevels.COLS,
+            rows = spec.rows,
+            cols = spec.cols,
             seed = spec.seed,
-            complexityFactor = spec.complexityFactor
+            riverBias = spec.riverBias,
+            braidFactor = spec.braidFactor,
+            shape = spec.shape
         )
     }
 
-    /** Classic = random maze, no progression */
+    /** Classic = random maze, no progression. Pinned to an easy-tier difficulty
+     *  so it never feels harder than early Adventure. A random shape is chosen
+     *  each round so Classic mixes every silhouette and concentric maze. */
     fun loadClassicMaze() {
         currentMode = "classic"
         _adventureLevel.value = null
         generateMaze(
-            rows = 13,
-            cols = 12,
+            rows = 15,
+            cols = 15,
             seed = null,
-            complexityFactor = 0.5f
+            riverBias = 0.70f,
+            braidFactor = 0.12f,
+            shape = CLASSIC_SHAPES.random()
         )
     }
 
@@ -141,7 +157,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun generateMaze(
         rows: Int, cols: Int,
         seed: Long?,
-        complexityFactor: Float
+        riverBias: Float,
+        braidFactor: Float,
+        shape: MazeShape
     ) {
         _isGenerating.value = true
         _maze.value = null
@@ -152,7 +170,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             val generated = withContext(Dispatchers.Default) {
-                MazeGenerator.generate(rows, cols, seed, complexityFactor)
+                MazeGenerator.generate(rows, cols, seed, riverBias, braidFactor, shape)
             }
             _maze.value = generated
             _isGenerating.value = false

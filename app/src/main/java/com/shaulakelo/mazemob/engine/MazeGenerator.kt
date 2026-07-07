@@ -1,203 +1,194 @@
 package com.shaulakelo.mazemob.engine
 
+import com.shaulakelo.mazemob.data.Maze
 import com.shaulakelo.mazemob.data.MazeCell
 import com.shaulakelo.mazemob.data.MazeData
+import com.shaulakelo.mazemob.data.MazeShape
+import com.shaulakelo.mazemob.data.PolarMazeData
+import com.shaulakelo.mazemob.engine.graph.Braider
+import com.shaulakelo.mazemob.engine.graph.Distances
+import com.shaulakelo.mazemob.engine.graph.GrowingTree
+import com.shaulakelo.mazemob.engine.graph.Node
+import com.shaulakelo.mazemob.engine.topology.OrthogonalTopology
+import com.shaulakelo.mazemob.engine.topology.PolarTopology
 import java.util.Random
 
+/**
+ * Maze generator — a thin dispatcher over the topology-agnostic graph core
+ * (see engine.graph).  It selects a [com.shaulakelo.mazemob.engine.graph.Topology]
+ * from the requested [MazeShape], carves it with Growing Tree, braids it, places
+ * start/end via BFS distance, and packages the result as the appropriate [Maze].
+ *
+ * Difficulty is expressed with two continuous knobs:
+ *   - [riverBias]  → Growing Tree windiness (longer, more winding solution path)
+ *   - [braidFactor]→ fraction of dead ends opened into loops (defeats wall-following)
+ */
 object MazeGenerator {
 
     fun generate(
         rows: Int,
         cols: Int,
         seed: Long? = null,
-        complexityFactor: Float = 0f
-    ): MazeData {
+        riverBias: Float = 0.75f,
+        braidFactor: Float = 0f,
+        shape: MazeShape = MazeShape.Square
+    ): Maze {
         val rng = if (seed != null) Random(seed) else Random()
+        return when (shape) {
+            is MazeShape.Concentric -> generatePolar(rows, cols, shape, riverBias, braidFactor, rng)
+            is MazeShape.Silhouette -> generateOrthogonal(rows, cols, shape, riverBias, braidFactor, rng)
+        }
+    }
 
-        // ── Start: random cell on bottom row, excluding corners ───────────────
-        val startCol = 1 + rng.nextInt(cols - 2)
-        val startRow = rows - 1
+    // ══════════════════════════════════════════════════════════════════════════
+    // Orthogonal (square grid + silhouettes)
+    // ══════════════════════════════════════════════════════════════════════════
 
-        // ── Build grid ────────────────────────────────────────────────────────
-        val grid: Array<Array<MazeCell>> = Array(rows) { r ->
-            Array(cols) { c -> MazeCell(r, c) }
+    private fun generateOrthogonal(
+        rows: Int, cols: Int,
+        shape: MazeShape.Silhouette,
+        riverBias: Float, braidFactor: Float,
+        rng: Random
+    ): MazeData {
+        val active = shape.mask(rows, cols)
+        val topo = OrthogonalTopology(rows, cols, active)
+        require(topo.nodes.size >= 4) { "Shape produces too few active cells" }
+
+        GrowingTree.carve(topo, riverBias, rng)
+        if (braidFactor > 0f) Braider.braid(topo, braidFactor, rng)
+
+        // Build the wall grid from carved passages.
+        val grid = Array(rows) { r -> Array(cols) { c -> MazeCell(r, c) } }
+        for (node in topo.nodes) {
+            val r = topo.rowOf[node.id]
+            val c = topo.colOf[node.id]
+            for (link in node.links) {
+                removeWall(grid[r][c], grid[topo.rowOf[link.id]][topo.colOf[link.id]])
+            }
         }
 
-        // ── Phase 1: Hybrid DFS / Prim's carving ─────────────────────────────
-        //
-        // This is the core algorithm that determines maze complexity.
-        //
-        // The key insight: how you pick the NEXT cell to carve from determines
-        // the entire character of the maze:
-        //
-        //   • Pure DFS (always pick the MOST RECENT frontier cell):
-        //     Creates a single long winding river. Few decision points.
-        //     Player can almost wall-follow without thinking.
-        //
-        //   • Pure Prim's (always pick a RANDOM frontier cell):
-        //     Creates a bush — many short branches everywhere, dozens of
-        //     decision points, long parallel dead ends that look like the
-        //     solution. Players must genuinely navigate.
-        //
-        //   • Hybrid (blend via complexityFactor):
-        //     Low factor → lean DFS (longer corridors, manageable)
-        //     High factor → lean Prim's (maximum branches, very confusing)
-        //
-        // We maintain a "frontier" list of cells that are in the maze but
-        // still have unvisited neighbours they can expand into.
-        // At each step: with probability `complexityFactor` pick a RANDOM
-        // frontier cell (Prim's), otherwise pick the LAST one (DFS).
+        // Start: a boundary cell on the lowest active row.  End: farthest boundary
+        // cell from the start (top 35% by BFS distance) so the solution is long.
+        val startNode = pickOrthogonalStart(topo, rows, cols, rng)
+        val (startRow, startCol) = topo.rowOf[startNode.id] to topo.colOf[startNode.id]
 
-        val visited = Array(rows) { BooleanArray(cols) { false } }
-        visited[startRow][startCol] = true
+        val dist = Distances.bfs(startNode)
+        val endNode = pickOrthogonalEnd(topo, rows, cols, active, startNode, dist, rng)
+        val (endRow, endCol) = topo.rowOf[endNode.id] to topo.colOf[endNode.id]
 
-        // Frontier: cells that are in-maze and still have unvisited neighbours
-        val frontier = mutableListOf<Pair<Int, Int>>()
-        frontier.add(Pair(startRow, startCol))
-
-        while (frontier.isNotEmpty()) {
-            // Pick cell: DFS (last = stack) vs Prim's (random) by complexityFactor
-            val pickIdx = if (rng.nextFloat() > complexityFactor) {
-                frontier.size - 1          // DFS: always extend the deepest path
-            } else {
-                rng.nextInt(frontier.size) // Prim's: pick any frontier cell
-            }
-
-            val (r, c) = frontier[pickIdx]
-            val unvisited = getUnvisited(r, c, visited, rows, cols)
-
-            if (unvisited.isEmpty()) {
-                // This cell has no more unvisited neighbours — retire it
-                frontier.removeAt(pickIdx)
-                continue
-            }
-
-            // Pick a random unvisited neighbour and carve to it
-            val (nr, nc) = unvisited[rng.nextInt(unvisited.size)]
-            removeWall(grid[r][c], grid[nr][nc])
-            visited[nr][nc] = true
-            frontier.add(Pair(nr, nc))
-        }
-
-        // ── Phase 2: Pick end — BFS distance, top 35% most distant ───────────
-        //
-        // Candidates are all non-corner cells on top / left / right edges.
-        // BFS from start gives actual maze-path distances. We pick randomly
-        // from the top 35% most distant so the exit is never trivially close,
-        // and varies across all three edges (not always the right side).
-        val endCell = pickEngagingEnd(rows, cols, startRow, startCol, grid, rng)
-        val endRow = endCell.first
-        val endCol = endCell.second
-
-        // Open the boundary wall at the exit cell
-        openBoundaryWall(endRow, endCol, rows, cols, grid)
+        openBoundaryWall(startRow, startCol, rows, cols, grid, active)
+        openBoundaryWall(endRow, endCol, rows, cols, grid, active)
 
         return MazeData(
-            rows     = rows,
-            cols     = cols,
-            grid     = grid,
-            startRow = startRow,
-            startCol = startCol,
-            endRow   = endRow,
-            endCol   = endCol
+            rows = rows, cols = cols, grid = grid,
+            startRow = startRow, startCol = startCol,
+            endRow = endRow, endCol = endCol,
+            active = active, shape = shape
         )
     }
 
-    // ── Unvisited neighbours of (r, c) ────────────────────────────────────────
-
-    private fun getUnvisited(
-        r: Int, c: Int,
-        visited: Array<BooleanArray>,
-        rows: Int, cols: Int
-    ): List<Pair<Int, Int>> {
-        val result = mutableListOf<Pair<Int, Int>>()
-        if (r > 0        && !visited[r - 1][c]) result += Pair(r - 1, c)
-        if (r < rows - 1 && !visited[r + 1][c]) result += Pair(r + 1, c)
-        if (c > 0        && !visited[r][c - 1]) result += Pair(r, c - 1)
-        if (c < cols - 1 && !visited[r][c + 1]) result += Pair(r, c + 1)
-        return result
-    }
-
-    // ── End-cell selection: maximise maze path length ─────────────────────────
-
-    private fun pickEngagingEnd(
-        rows: Int, cols: Int,
-        startRow: Int, startCol: Int,
-        grid: Array<Array<MazeCell>>,
-        rng: Random
-    ): Pair<Int, Int> {
-        // All non-corner edge cells on top / left / right edges
-        val candidates = mutableListOf<Pair<Int, Int>>()
-        for (c in 1 until cols - 1) candidates += Pair(0, c)
-        for (r in 1 until rows - 1) candidates += Pair(r, 0)
-        for (r in 1 until rows - 1) candidates += Pair(r, cols - 1)
-
-        // BFS from start — actual maze-path distances
-        val dist = bfsDist(startRow, startCol, grid, rows, cols)
-
-        val scored = candidates.mapNotNull { (r, c) ->
-            val d = dist[r][c]
-            if (d < 0) null else Pair(d, Pair(r, c))
-        }.sortedByDescending { it.first }
-
-        if (scored.isEmpty()) return candidates[rng.nextInt(candidates.size)]
-
-        // Random pick from top 35% most-distant candidates
-        val poolSize = (scored.size * 0.35f).toInt().coerceAtLeast(1)
-        return scored[rng.nextInt(poolSize)].second
-    }
-
-    // ── BFS maze-distance from a source cell ─────────────────────────────────
-
-    private fun bfsDist(
-        startRow: Int, startCol: Int,
-        grid: Array<Array<MazeCell>>,
-        rows: Int, cols: Int
-    ): Array<IntArray> {
-        val dist = Array(rows) { IntArray(cols) { -1 } }
-        val queue = ArrayDeque<Pair<Int, Int>>()
-        dist[startRow][startCol] = 0
-        queue.add(Pair(startRow, startCol))
-
-        while (queue.isNotEmpty()) {
-            val (r, c) = queue.removeFirst()
-            val cell = grid[r][c]
-            val d = dist[r][c]
-
-            if (!cell.wallTop    && r > 0        && dist[r-1][c] < 0) { dist[r-1][c] = d+1; queue.add(Pair(r-1,c)) }
-            if (!cell.wallBottom && r < rows - 1 && dist[r+1][c] < 0) { dist[r+1][c] = d+1; queue.add(Pair(r+1,c)) }
-            if (!cell.wallLeft   && c > 0        && dist[r][c-1] < 0) { dist[r][c-1] = d+1; queue.add(Pair(r,c-1)) }
-            if (!cell.wallRight  && c < cols - 1 && dist[r][c+1] < 0) { dist[r][c+1] = d+1; queue.add(Pair(r,c+1)) }
+    private fun pickOrthogonalStart(
+        topo: OrthogonalTopology, rows: Int, cols: Int, rng: Random
+    ): Node {
+        // Lowest row that has active cells; prefer non-corner cells.
+        for (r in rows - 1 downTo 0) {
+            val row = (0 until cols).mapNotNull { c -> topo.nodeAt(r, c) }
+            if (row.isNotEmpty()) {
+                val interior = row.filter { topo.colOf[it.id] in 1 until cols - 1 }
+                val pool = if (interior.isNotEmpty()) interior else row
+                return pool[rng.nextInt(pool.size)]
+            }
         }
-        return dist
+        return topo.nodes[rng.nextInt(topo.nodes.size)]
     }
 
-    // ── Open the outer boundary wall at the end cell ──────────────────────────
+    private fun pickOrthogonalEnd(
+        topo: OrthogonalTopology, rows: Int, cols: Int,
+        active: Array<BooleanArray>, start: Node,
+        dist: Map<Node, Int>, rng: Random
+    ): Node {
+        val boundary = topo.nodes.filter { node ->
+            if (node === start) return@filter false
+            val r = topo.rowOf[node.id]
+            val c = topo.colOf[node.id]
+            listOf(r - 1 to c, r + 1 to c, r to c - 1, r to c + 1).any { (nr, nc) ->
+                nr < 0 || nr >= rows || nc < 0 || nc >= cols || !active[nr][nc]
+            }
+        }
+        val scored = boundary
+            .mapNotNull { n -> dist[n]?.let { it to n } }
+            .sortedByDescending { it.first }
+        if (scored.isEmpty()) {
+            // Degenerate fallback: farthest reachable node.
+            return dist.entries.filter { it.key !== start }
+                .maxByOrNull { it.value }?.key ?: start
+        }
+        val pool = (scored.size * 0.35f).toInt().coerceAtLeast(1)
+        return scored[rng.nextInt(pool)].second
+    }
 
     private fun openBoundaryWall(
-        endRow: Int, endCol: Int,
-        rows: Int, cols: Int,
-        grid: Array<Array<MazeCell>>
+        row: Int, col: Int, rows: Int, cols: Int,
+        grid: Array<Array<MazeCell>>, active: Array<BooleanArray>
     ) {
-        val cell = grid[endRow][endCol]
-        when {
-            endRow == 0        -> cell.wallTop    = false
-            endRow == rows - 1 -> cell.wallBottom = false
-            endCol == 0        -> cell.wallLeft   = false
-            endCol == cols - 1 -> cell.wallRight  = false
-        }
+        val cell = grid[row][col]
+        if (row == 0        || !active[row - 1][col]) { cell.wallTop = false; return }
+        if (row == rows - 1 || !active[row + 1][col]) { cell.wallBottom = false; return }
+        if (col == 0        || !active[row][col - 1]) { cell.wallLeft = false; return }
+        if (col == cols - 1 || !active[row][col + 1]) { cell.wallRight = false; return }
     }
-
-    // ── Wall removal between two adjacent cells ───────────────────────────────
 
     private fun removeWall(a: MazeCell, b: MazeCell) {
         val dr = b.row - a.row
         val dc = b.col - a.col
         when {
-            dr == -1 -> { a.wallTop    = false; b.wallBottom = false }
-            dr ==  1 -> { a.wallBottom = false; b.wallTop    = false }
-            dc == -1 -> { a.wallLeft   = false; b.wallRight  = false }
-            dc ==  1 -> { a.wallRight  = false; b.wallLeft   = false }
+            dr == -1 -> { a.wallTop = false; b.wallBottom = false }
+            dr ==  1 -> { a.wallBottom = false; b.wallTop = false }
+            dc == -1 -> { a.wallLeft = false; b.wallRight = false }
+            dc ==  1 -> { a.wallRight = false; b.wallLeft = false }
         }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    // Concentric (polar / theta — circle & diamond)
+    // ══════════════════════════════════════════════════════════════════════════
+
+    private fun generatePolar(
+        rows: Int, cols: Int,
+        shape: MazeShape.Concentric,
+        riverBias: Float, braidFactor: Float,
+        rng: Random
+    ): PolarMazeData {
+        // Ring count scales with the smaller grid dimension so difficulty tracks
+        // the same size parameter the orthogonal mazes use.
+        val ringCount = (minOf(rows, cols) / 1.6f).toInt().coerceIn(5, 12)
+        val topo = PolarTopology(ringCount)
+
+        GrowingTree.carve(topo, riverBias, rng)
+        if (braidFactor > 0f) Braider.braid(topo, braidFactor, rng)
+
+        // Goal at the centre; entrance on the outermost ring (matches the images).
+        val endId = topo.centerId
+        val dist = Distances.bfs(topo.nodes[endId])
+        val outerRing = ringCount - 1
+        val outerNodes = (0 until topo.cellsPerRing[outerRing])
+            .map { topo.nodeIdAt[outerRing][it] }
+        val startId = outerNodes.maxByOrNull { dist[topo.nodes[it]] ?: -1 } ?: outerNodes.first()
+
+        val open = Array(topo.nodes.size) { id ->
+            topo.nodes[id].links.map { it.id }.toIntArray()
+        }
+
+        return PolarMazeData(
+            ringCount = ringCount,
+            cellsPerRing = topo.cellsPerRing,
+            ringOf = topo.ringOf,
+            sectorOf = topo.sectorOf,
+            open = open,
+            nodeIdAt = topo.nodeIdAt,
+            startId = startId,
+            endId = endId,
+            shape = shape
+        )
     }
 }

@@ -627,17 +627,28 @@ fun GameScreen(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            if (isGenerating || maze == null) {
+            val currentMaze = maze
+            if (isGenerating || currentMaze == null) {
                 CircularProgressIndicator(color = Blue)
             } else {
-                MazeCanvas(
-                    maze =  maze!!,
-                    onSolved = { vm.onMazeSolved() },
-                    onTurn = { vm.incrementTurnCount() },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 16.dp)
-                )
+                val mazeModifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                // Pick the renderer/input for this maze's topology.
+                when (currentMaze) {
+                    is com.shaulakelo.mazemob.data.MazeData -> MazeCanvas(
+                        maze = currentMaze,
+                        onSolved = { vm.onMazeSolved() },
+                        onTurn = { vm.incrementTurnCount() },
+                        modifier = mazeModifier
+                    )
+                    is com.shaulakelo.mazemob.data.PolarMazeData -> PolarMazeCanvas(
+                        maze = currentMaze,
+                        onSolved = { vm.onMazeSolved() },
+                        onTurn = { vm.incrementTurnCount() },
+                        modifier = mazeModifier
+                    )
+                }
             }
         }
 

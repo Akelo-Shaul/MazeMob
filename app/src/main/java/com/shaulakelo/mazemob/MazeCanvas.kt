@@ -58,6 +58,18 @@ fun MazeCanvas(
 
     var lastDirection by remember(maze) { mutableIntStateOf(0) }
 
+    // One-shot win guard: the maze completes the instant the trail reaches the
+    // end cell (mid-drag), so the player can't drag past the goal and miss the
+    // win.  Guards against a double onSolved() (which would double-run
+    // GameViewModel.onMazeSolved).  Reset per maze via remember(maze).
+    var finished by remember(maze) { mutableStateOf(false) }
+
+    fun solveOnce() {
+        if (finished) return
+        finished = true
+        onSolved()
+    }
+
     // ── Player position: direct state, no Animatable ──────────────────────────
     // Animatable caused race conditions on fast drags — coroutines piled up and
     // fought over the value, freezing the dot mid-cell.  Direct mutableStateOf
@@ -188,13 +200,22 @@ fun MazeCanvas(
                                 offsetY
                             )
                             handleDragTo(row, col)
+                            // Complete the instant the trail reaches the end —
+                            // don't wait for the finger to lift (which lets the
+                            // player drag off the goal and miss the win).
+                            if (tracker.isFinished) {
+                                syncPlayerPos()
+                                bumpPath()
+                                solveOnce()
+                                break
+                            }
                         } else {
                             // Finger lifted
                             pointer.consume()
                             tracker.onTouchUp()
                             syncPlayerPos()
                             bumpPath()
-                            if (tracker.isFinished) onSolved()
+                            if (tracker.isFinished) solveOnce()
                             break
                         }
                     }
@@ -247,6 +268,9 @@ fun MazeCanvas(
             // ── Walls ─────────────────────────────────────────────────────────
             for (r in 0 until maze.rows) {
                 for (c in 0 until maze.cols) {
+                    // Skip cells outside the shape silhouette — their default
+                    // walls would otherwise draw a box grid around the shape.
+                    if (!maze.active[r][c]) continue
                     val cell   = maze.grid[r][c]
                     val left   = offsetX + c * cellSize
                     val top    = offsetY + r * cellSize
