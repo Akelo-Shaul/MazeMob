@@ -140,12 +140,14 @@ fun SplashScreen(onFinished: () -> Unit) {
 fun HomeScreen(
     onClassic: () -> Unit,
     onAdventure: () -> Unit,
+    onDaily: () -> Unit,
     onAchievements: () -> Unit,
     vm: GameViewModel = viewModel()
 ) {
     val soundMuted by vm.isSoundMuted.collectAsStateWithLifecycle()
     val musicMuted by vm.isMusicMuted.collectAsStateWithLifecycle()
     val gems by vm.gems.collectAsStateWithLifecycle()
+    val dailyDone = vm.isDailyDoneToday()
     var showSettings by remember { mutableStateOf(false) }
     val activity = LocalContext.current as? Activity
 
@@ -214,6 +216,15 @@ fun HomeScreen(
                 subtitle = "Random maze, pure skill",
                 color = Orange,
                 onClick = onClassic,
+                outlined = true
+            )
+            Spacer(Modifier.height(16.dp))
+            // Daily Challenge
+            HomeButton(
+                label = "📅  Daily Challenge",
+                subtitle = if (dailyDone) "Done today — come back tomorrow" else "New maze every day",
+                color = Green,
+                onClick = onDaily,
                 outlined = true
             )
         }

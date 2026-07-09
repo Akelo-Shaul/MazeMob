@@ -37,6 +37,33 @@ class UserPreferences(context: Context) {
     fun isAdFree(nowMillis: Long = System.currentTimeMillis()): Boolean =
         nowMillis < adsFreeUntil
 
+    // ── Daily Challenge ─────────────────────────────────────────────────────────
+
+    /** Date key ("yyyyMMdd") of the last completed Daily Challenge, "" if none. */
+    var dailyCompletedDate: String
+        get() = prefs.getString(KEY_DAILY_DATE, "") ?: ""
+        private set(value) = prefs.edit().putString(KEY_DAILY_DATE, value).apply()
+
+    /** Stars earned on the last completed daily. */
+    var dailyStars: Int
+        get() = prefs.getInt(KEY_DAILY_STARS, 0)
+        private set(value) = prefs.edit().putInt(KEY_DAILY_STARS, value).apply()
+
+    /** Time (seconds) of the last completed daily. */
+    var dailyTimeSeconds: Int
+        get() = prefs.getInt(KEY_DAILY_TIME, 0)
+        private set(value) = prefs.edit().putInt(KEY_DAILY_TIME, value).apply()
+
+    /** True if the Daily Challenge for [dateKey] ("yyyyMMdd") is already done. */
+    fun isDailyDone(dateKey: String): Boolean = dailyCompletedDate == dateKey
+
+    /** Record a completed daily for [dateKey]. */
+    fun recordDaily(dateKey: String, stars: Int, seconds: Int) {
+        dailyCompletedDate = dateKey
+        dailyStars = stars
+        dailyTimeSeconds = seconds
+    }
+
     // ── Sound ─────────────────────────────────────────────────────────────────
 
     var isSoundMuted: Boolean
@@ -112,6 +139,9 @@ class UserPreferences(context: Context) {
         private const val KEY_ONBOARDED = "onboarded"
         private const val KEY_GEMS = "gems"
         private const val KEY_ADS_FREE_UNTIL = "ads_free_until"
+        private const val KEY_DAILY_DATE = "daily_date"
+        private const val KEY_DAILY_STARS = "daily_stars"
+        private const val KEY_DAILY_TIME = "daily_time"
     }
 
 }

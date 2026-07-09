@@ -136,6 +136,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // A tiny, always-identical square maze for the FTUE — small enough to
         // solve in a couple of gestures, fixed seed so coaching is predictable.
         private const val TUTORIAL_SEED = 20260709L
+
+        // ── Daily Challenge ──────────────────────────────────────────────────
+        // Fixed size/difficulty so everyone plays the same puzzle each day.
+        private const val DAILY_ROWS = 15
+        private const val DAILY_COLS = 15
+        // Star thresholds for the daily (it isn't an AdventureLevel).
+        const val DAILY_TARGET_SECONDS = 120
+        const val DAILY_MAX_TURNS = 45
+        // Gems granted for the first daily completion of the day.
+        const val DAILY_REWARD_GEMS = 5
     }
 
     // ═════════════════════════════════════════════════════════════════════════
@@ -174,6 +184,40 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    // ── Daily Challenge ────────────────────────────────────────────────────────
+
+    /** Today's date key, "yyyyMMdd", used as both the maze seed and completion key. */
+    fun todayKey(): String {
+        val c = Calendar.getInstance()
+        val y = c.get(Calendar.YEAR)
+        val m = c.get(Calendar.MONTH) + 1
+        val d = c.get(Calendar.DAY_OF_MONTH)
+        return "%04d%02d%02d".format(y, m, d)
+    }
+
+    /** The shape rotates by day so the daily isn't always a square. */
+    private fun dailyShape(seed: Long): MazeShape =
+        CLASSIC_SHAPES[(seed % CLASSIC_SHAPES.size).toInt()]
+
+    /** True if today's Daily Challenge has already been completed. */
+    fun isDailyDoneToday(): Boolean = prefs.isDailyDone(todayKey())
+
+    /** Daily = one deterministic maze per date (same for everyone), scored once. */
+    fun loadDailyMaze() {
+        currentMode = "daily"
+        currentLevel = 0
+        _adventureLevel.value = null
+        val seed = todayKey().toLong()
+        generateMaze(
+            rows = DAILY_ROWS,
+            cols = DAILY_COLS,
+            seed = seed,
+            riverBias = 0.70f,
+            braidFactor = 0.10f,
+            shape = dailyShape(seed)
+        )
+    }
+
     /** Classic = random maze, no progression. Pinned to an easy-tier difficulty
      *  so it never feels harder than early Adventure. A random shape is chosen
      *  each round so Classic mixes every silhouette and concentric maze. */
@@ -206,6 +250,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (!prefs.hasSeenOnboarding) {
                 prefs.hasSeenOnboarding = true
                 addGems(TUTORIAL_REWARD_GEMS)
+            }
+            feedback.onWin()
+            return
+        }
+
+        if (currentMode == "daily") {
+            val stars = StarRating.stars(elapsed, _turnCount.value, DAILY_TARGET_SECONDS, DAILY_MAX_TURNS)
+            _lastStars.value = stars
+            val key = todayKey()
+            // Score only the first completion of the day (single scored attempt).
+            if (!prefs.isDailyDone(key)) {
+                prefs.recordDaily(key, stars, elapsed)
+                addGems(DAILY_REWARD_GEMS)
             }
             feedback.onWin()
             return
