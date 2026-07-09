@@ -1,66 +1,119 @@
 package com.shaulakelo.mazemob.data
 
-/**
- * ADVENTURE MODE — 20 fixed levels with increasing *path complexity*.
- *
- * Complexity is controlled by the generator's [complexityFactor]:
- *   0.0 = pure DFS (long winding path, few dead ends) — easier
- *   1.0 = highly braided (many branches, lots of dead ends) — harder
- *
- * All levels use a FIXED grid size (13×12) so the visual difficulty
- * comes purely from path complexity, NOT from the maze being bigger.
- *
- * [targetSeconds]  — par time shown to the player
- * [maxTurns]       — shown as a challenge hint (not enforced)
- */
-
 enum class Difficulty { EASY, MEDIUM, HARD, EXPERT }
 
+/**
+ * A single Adventure level.  All tuning is expressed with the engine's two
+ * difficulty knobs — [riverBias] (how long/winding the forced path is) and
+ * [braidFactor] (how many loops defeat wall-following) — plus grid [size] and
+ * [shape].  See [AdventureLevels] for how the 50-level curve is derived.
+ */
 data class AdventureLevel(
     val number: Int,
     val label: String,
     val seed: Long,
-    val complexityFactor: Float, // 0.0 = simple path, 1.0 = very complex
+    val size: Int,               // grid dimension (orthogonal) / ring driver (concentric)
+    val riverBias: Float,
+    val braidFactor: Float,
     val targetSeconds: Int,
     val maxTurns: Int,
-    val difficulty: Difficulty
-)
+    val difficulty: Difficulty,
+    val shape: MazeShape = MazeShape.Square
+) {
+    val rows: Int get() = size
+    val cols: Int get() = size
+}
 
+/**
+ * The 50-level Adventure curve, derived from a single monotonic model rather
+ * than hand-tuned per level.  Difficulty rises for a specific reason each tier:
+ *
+ *   Tier 1 (Easy)   Square      — learn controls; short paths, almost no loops.
+ *   Tier 2 (Medium) Square →     — grid grows, paths lengthen, braiding appears;
+ *                   Silhouettes    then irregular outlines break edge-hugging.
+ *   Tier 3 (Hard)   Circle      — concentric rings; ring+spoke navigation.
+ *   Tier 4 (Expert) Diamond     — polygon concentric; same load, new geometry.
+ *   Tier 5 (Master) all shapes  — max size & braiding; shapes rotate to break
+ *                                  pattern memory.
+ *
+ * Classic mode is pinned below this curve (see GameViewModel.loadClassicMaze).
+ */
 object AdventureLevels {
-    // Fixed grid for all adventure levels — complexity drives difficulty, not size
-    const val ROWS = 13
-    const val COLS =12
 
-    val all: List<AdventureLevel> = listOf(
-        // ── EASY (1-5) ────────────────────────────────────────────────────────
-        AdventureLevel(1,  "Warm Up",        1001L, 0.10f, 120, 30,  Difficulty.EASY),
-        AdventureLevel(2,  "First Turn",     1002L, 0.15f, 110, 35,  Difficulty.EASY),
-        AdventureLevel(3,  "Winding Roads",  1003L, 0.20f, 100, 40,  Difficulty.EASY),
-        AdventureLevel(4,  "Getting Tricky", 1004L, 0.25f,  90, 45,  Difficulty.EASY),
-        AdventureLevel(5,  "Branching Out",  1005L, 0.30f,  85, 50,  Difficulty.EASY),
+    // Lazy so it evaluates on first access — after LABELS (declared below) is
+    // initialized.  Eager init would run buildLevels() before LABELS is set
+    // (object properties initialize top-to-bottom) and crash with an NPE.
+    val all: List<AdventureLevel> by lazy { buildLevels() }
 
-        // ── MEDIUM (6-10) ─────────────────────────────────────────────────────
-        AdventureLevel(6,  "Crossroads",     2001L, 0.38f,  80, 55,  Difficulty.MEDIUM),
-        AdventureLevel(7,  "Dead Ends",      2002L, 0.44f,  75, 60,  Difficulty.MEDIUM),
-        AdventureLevel(8,  "False Paths",    2003L, 0.50f,  70, 65,  Difficulty.MEDIUM),
-        AdventureLevel(9,  "Many Choices",   2004L, 0.55f,  65, 70,  Difficulty.MEDIUM),
-        AdventureLevel(10, "The Maze Grows", 2005L, 0.60f,  60, 75,  Difficulty.MEDIUM),
+    fun byNumber(n: Int): AdventureLevel? = all.firstOrNull { it.number == n }
+    val maxLevel: Int get() = all.size
 
-        // ── HARD (11-15) ──────────────────────────────────────────────────────
-        AdventureLevel(11, "Deep Forest",    3001L, 0.65f,  55, 80,  Difficulty.HARD),
-        AdventureLevel(12, "Labyrinth",      3002L, 0.70f,  50, 85,  Difficulty.HARD),
-        AdventureLevel(13, "Tangled Web",    3003L, 0.74f,  45, 90,  Difficulty.HARD),
-        AdventureLevel(14, "No Shortcuts",   3004L, 0.78f,  40, 95,  Difficulty.HARD),
-        AdventureLevel(15, "Lost & Found",   3005L, 0.82f,  35, 100, Difficulty.HARD),
+    // ── Curve derivation ────────────────────────────────────────────────────
 
-        // ── EXPERT (16-20) ────────────────────────────────────────────────────
-        AdventureLevel(16, "The Gauntlet",   4001L, 0.86f,  30, 110, Difficulty.EXPERT),
-        AdventureLevel(17, "Endless Turns",  4002L, 0.89f,  27, 120, Difficulty.EXPERT),
-        AdventureLevel(18, "Mind Bender",    4003L, 0.92f,  24, 130, Difficulty.EXPERT),
-        AdventureLevel(19, "Grand Labyrinth",4004L, 0.95f,  21, 145, Difficulty.EXPERT),
-        AdventureLevel(20, "The Final Maze", 4005L, 1.00f,  18, 160, Difficulty.EXPERT)
+    private data class Tier(
+        val difficulty: Difficulty,
+        val sizeFrom: Int, val sizeTo: Int,
+        val biasFrom: Float, val biasTo: Float,
+        val braidFrom: Float, val braidTo: Float,
+        val shapeAt: (Int) -> MazeShape   // local index 0..9 -> shape
     )
 
-    fun byNumber(n: Int): AdventureLevel? = all.firstOrNull{ it.number == n }
-    val maxLevel: Int get() = all.size
+    private fun buildLevels(): List<AdventureLevel> {
+        // Master tier rotates through the available shapes to break pattern memory.
+        val rotation = listOf(MazeShape.Square, MazeShape.Circle, MazeShape.Diamond)
+
+        val tiers = listOf(
+            Tier(Difficulty.EASY, 12, 15, 0.55f, 0.75f, 0.00f, 0.15f) { MazeShape.Square },
+            Tier(Difficulty.MEDIUM, 15, 18, 0.75f, 0.85f, 0.15f, 0.35f) { MazeShape.Square },
+            Tier(Difficulty.HARD, 16, 22, 0.80f, 0.90f, 0.10f, 0.30f) { MazeShape.Circle },
+            Tier(Difficulty.EXPERT, 16, 22, 0.85f, 0.92f, 0.20f, 0.40f) { MazeShape.Diamond },
+            Tier(Difficulty.EXPERT, 20, 24, 0.90f, 0.95f, 0.35f, 0.50f) { i -> rotation[i % rotation.size] }
+        )
+
+        val labels = LABELS
+        val out = ArrayList<AdventureLevel>(50)
+        for ((tierIndex, tier) in tiers.withIndex()) {
+            for (i in 0 until 10) {
+                val number = tierIndex * 10 + i + 1
+                val t = i / 9f
+                out.add(
+                    AdventureLevel(
+                        number = number,
+                        label = labels[number - 1],
+                        seed = 1000L + number,
+                        size = lerpInt(tier.sizeFrom, tier.sizeTo, t),
+                        riverBias = lerp(tier.biasFrom, tier.biasTo, t),
+                        braidFactor = lerp(tier.braidFrom, tier.braidTo, t),
+                        // Smooth global ramp for pacing targets.
+                        targetSeconds = (120 - (number - 1) * 2.1f).toInt().coerceAtLeast(12),
+                        maxTurns = 25 + (number - 1) * 5,
+                        difficulty = tier.difficulty,
+                        shape = tier.shapeAt(i)
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+    private fun lerpInt(a: Int, b: Int, t: Float) = Math.round(a + (b - a) * t)
+
+    private val LABELS = listOf(
+        // Tier 1 — Easy
+        "First Steps", "Warm Corridors", "Winding Roads", "Getting Tricky", "Branching Out",
+        "Split Paths", "Forks Ahead", "Rising Tension", "Hidden Turns", "Corridor Maze",
+        // Tier 2 — Medium
+        "Crossroads", "Dead Ends", "False Paths", "Many Choices", "The Maze Grows",
+        "Gridlock", "Tangle", "The Knot", "Labyrinth", "Deadlock",
+        // Tier 3 — Hard (Circle)
+        "Round About", "Orbit", "Inner Ring", "Spiral", "Vortex",
+        "Eye of the Storm", "Radial Trap", "Lost in Circles", "Concentric", "Eclipse",
+        // Tier 4 — Expert (Diamond)
+        "Sharp Turns", "Facets", "Cut & Polished", "Kite Runner", "Rhombus",
+        "Crystalline", "Prism", "Hard Edges", "Brilliant Cut", "Black Diamond",
+        // Tier 5 — Master
+        "Wrath of the Grid", "Infinite Loop", "Perfect Chaos", "Wild Card", "Shape Shifter I",
+        "Shape Shifter II", "Shape Shifter III", "The Gauntlet", "Grand Labyrinth", "The Final Maze"
+    )
 }

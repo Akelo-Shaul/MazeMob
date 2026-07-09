@@ -38,6 +38,11 @@ class InterstitialAdManager(private val context: Context) {
     }
 
     fun showIfReady(activity: Activity, onComplete: () -> Unit) {
+        // ── TESTING TOGGLE ───────────────────────────────────────────────
+        // UNCOMMENT the next line to DISABLE ads (skip straight to gameplay).
+        // COMMENT it again after testing to re-enable ads.
+        // onComplete(); return
+
         val ad = interstitialAd
         if (ad == null) {
             loadAd()
@@ -46,7 +51,7 @@ class InterstitialAdManager(private val context: Context) {
         }
 
         interstitialAd = null
-        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+        ad?.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() {
                 loadAd()
                 onComplete()
@@ -57,6 +62,6 @@ class InterstitialAdManager(private val context: Context) {
                 onComplete()
             }
         }
-        ad.show(activity)
+        ad?.show(activity)
     }
 }

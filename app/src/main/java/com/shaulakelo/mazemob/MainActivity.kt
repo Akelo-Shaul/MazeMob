@@ -21,6 +21,7 @@ import androidx.navigation.navArgument
 import com.google.android.gms.ads.MobileAds
 import com.shaulakelo.mazemob.ads.ConsentManager
 import com.shaulakelo.mazemob.ads.InterstitialAdManager
+import com.shaulakelo.mazemob.data.AdventureLevels
 import com.shaulakelo.mazemob.ui.theme.MazeMobTheme
 import com.shaulakelo.mazemob.viewmodel.GameViewModel
 
@@ -155,13 +156,14 @@ fun MazeApp(interstitialAdManager: InterstitialAdManager) {
             )
         ) { backStack ->
             val level = backStack.arguments?.getInt("level") ?: 1
-            val nextLevel = (level + 1).coerceAtMost(20)
+            val maxLevel = AdventureLevels.maxLevel
+            val nextLevel = (level + 1).coerceAtMost(maxLevel)
 
             GameScreen(
                 mode   = "adventure",
                 level  = level,
                 onNext = {
-                    if (level < 20) {
+                    if (level < maxLevel) {
                         navController.navigate(Routes.adventureGame(nextLevel)) {
                             popUpTo(Routes.ADVENTURE_SELECT)
                         }

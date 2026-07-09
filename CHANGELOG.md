@@ -5,6 +5,93 @@ Format: `[Date] — Description · Files Changed`
 
 ---
 
+## [2026-07-07] — Session 7: Fix Adventure "Next" navigation; remove silhouette shapes
+
+### Fixes
+- **Adventure "Next" sent the player home.** `MainActivity` hardcoded `20` as the
+  max level (leftover from the 20-level era), so any level ≥ 20 fell through to
+  the "all complete → home" branch. Now uses `AdventureLevels.maxLevel` (50).
+
+### Removed
+- **Duck / heart / star silhouettes** removed entirely per design decision:
+  - Deleted `data/ShapeMasks.kt`; removed `MazeShape.Outline` and `OutlineKind`.
+  - `AdventureLevels` Tier 2 is now Square (was Square → outlines); Master tier
+    rotates Square/Circle/Diamond. Renamed the five outline-themed level labels.
+  - `GameViewModel.CLASSIC_SHAPES` is now Square/Circle/Diamond.
+  - Removed the outline unit test; `MazeShape.Silhouette` retains `Square` (and is
+    still open for new masked shapes later).
+
+**Files changed:** `MainActivity.kt`, `data/MazeShape.kt`, `data/ShapeMasks.kt` *(deleted)*,
+`data/AdventureLevels.kt`, `viewmodel/GameViewModel.kt`,
+`app/src/test/java/.../MazeEngineTest.kt`, `DOCUMENTATION.md`, `CHANGELOG.md`
+
+---
+
+## [2026-07-07] — Session 6: Topology-Agnostic Engine, Maze Shapes & 50-Level Rebalance
+
+> **Branch:** `feature-maze-complexity-upgrade`
+
+### Overview
+
+Rebuilt the maze engine around the **"Mazes for Programmers" (Jamis Buck) graph model** so a single generator drives every shape, added **concentric (circular / diamond) mazes** whose passages follow the ring geometry, added **procedural silhouette shapes** (duck / heart / star), and **rebalanced Adventure to 50 levels** with a monotonic difficulty ramp. Fixed a latent bug where the level `shape` was never passed to the generator (all mazes rendered as rectangles regardless of the level definition).
+
+### Architecture
+
+- **New graph core** `engine/graph/Graph.kt` — `Node`, `Topology`, `GrowingTree`, `Braider`, `Distances`. Geometry-free: all generation runs on the abstract graph.
+- **GrowingTree** replaces the old DFS/Prim's carver. Its `bias` parameter (**riverBias**) tunes continuously from Recursive-Backtracker (long winding rivers, bias 1.0) to Prim-like (bushy, bias 0.0) — a single, principled difficulty knob.
+- **Braider** (**braidFactor**) opens a fraction of dead ends into loops, defeating the wall-follower strategy.
+- Two topologies plug into the same core:
+  - `engine/topology/OrthogonalTopology.kt` — square grid + silhouette masks.
+  - `engine/topology/PolarTopology.kt` — concentric rings with outward subdivision.
+
+### Maze shapes
+
+- **New** `data/MazeShape.kt` — sealed hierarchy replacing the old `enum { RECTANGULAR, CIRCULAR, PLUS }` (PLUS removed):
+  - `Silhouette`: `Square`, `Outline(DUCK | HEART | STAR)`
+  - `Concentric`: `Circle` (arcs), `Diamond` (4-gon rings) — extensible to hexagon/octagon via `ringSides`.
+- **New** `data/ShapeMasks.kt` — procedural silhouette masks; keeps the largest connected component so no unreachable pockets.
+- **New** `data/Maze.kt` (sealed supertype) and `data/PolarMazeData.kt` (ring/sector model with passages, centre goal).
+
+### Rendering & input
+
+- **New** `PolarMazeCanvas.kt` — renders concentric mazes: ring boundaries as circular arcs or regular-polygon edges (`ringSides`), radial spokes, centre goal; polar touch→(ring, sector) input that steps between open adjacent cells. Passages/trail follow the rings.
+- `MazeCanvas.kt` — added active-mask guard (`if (!maze.active[r][c]) continue`) so silhouettes render without a box grid around the shape.
+- `Screens.kt` — `GameScreen` selects `MazeCanvas` vs `PolarMazeCanvas` by maze runtime type.
+
+### Difficulty rebalance
+
+- `data/AdventureLevels.kt` — **20 → 50 levels**, all derived from a single monotonic model (`buildLevels()` interpolates `size`/`riverBias`/`braidFactor` per tier). `AdventureLevel` now carries `size`, `riverBias`, `braidFactor`, `shape` (was `complexityFactor`, fixed 13×12).
+- `GameViewModel.kt` — `maze` flow is now `Maze?`; passes `shape`/knobs to the generator; Classic pinned to an easy tier (`riverBias 0.70`, `braidFactor 0.12`) so it is no longer harder than early Adventure.
+
+### Testing
+
+- **New** `app/src/test/java/.../MazeEngineTest.kt` (7 tests, all passing via `:app:testDebugUnitTest`):
+  - Square, all silhouettes, Circle and Diamond mazes are fully connected & solvable.
+  - Concentric mazes reach the centre goal from an outer-ring entrance.
+  - Braiding reduces dead ends; higher river bias lengthens the solution path.
+  - Seeded generation is deterministic.
+  - Polar rings subdivide outward correctly.
+
+**Files changed:**
+- `engine/graph/Graph.kt` *(new)*
+- `engine/topology/OrthogonalTopology.kt` *(new)*
+- `engine/topology/PolarTopology.kt` *(new)*
+- `engine/MazeGenerator.kt` *(rewritten as topology dispatcher)*
+- `data/MazeShape.kt` *(rewritten as sealed hierarchy)*
+- `data/ShapeMasks.kt` *(new)*
+- `data/Maze.kt` *(new)*
+- `data/PolarMazeData.kt` *(new)*
+- `data/MazeData.kt` *(implements `Maze`; default shape `Square`)*
+- `data/AdventureLevels.kt` *(50-level model rebalance)*
+- `PolarMazeCanvas.kt` *(new)*
+- `MazeCanvas.kt` *(active-mask guard)*
+- `Screens.kt` *(canvas selection by topology)*
+- `viewmodel/GameViewModel.kt` *(Maze flow, shape/knobs, Classic pin)*
+- `app/src/test/java/com/shaulakelo/mazemob/MazeEngineTest.kt` *(new)*
+- `DOCUMENTATION.md`, `CHANGELOG.md`
+
+---
+
 ## [2026-07-06] — Ignore Android Studio `.idea` directory
 
 ### Change
@@ -229,25 +316,30 @@ WindowCompat.getInsetsController(window, window.decorView).apply {
 
 ## How Maze Generation Works (Summary for Reference)
 
+> Superseded 2026-07-07 (Session 6). The DFS/Prim's + `complexityFactor` pipeline
+> below was replaced by the topology-agnostic graph engine. Current model:
+
 ```
-generate(rows, cols, seed?, complexityFactor)
+generate(rows, cols, seed?, riverBias, braidFactor, shape) : Maze
 │
-├── Phase 1: Hybrid DFS/Prim's carving
-│   ├── Start: random cell on bottom row (not corner)
-│   ├── Maintain frontier list of in-maze cells with unvisited neighbours
-│   ├── Each step: pick frontier cell
-│   │   ├── (1 - complexityFactor) chance → last cell (DFS, deep corridors)
-│   │   └── complexityFactor chance → random cell (Prim's, bushy branches)
-│   ├── Carve wall to random unvisited neighbour
-│   └── Result: perfect spanning tree (one path between every pair of cells)
+├── Build a Topology from `shape`
+│   ├── Silhouette  → OrthogonalTopology(mask)   ⇒ MazeData
+│   └── Concentric  → PolarTopology(ringCount)    ⇒ PolarMazeData
 │
-└── Phase 2: BFS end-cell selection
-    ├── BFS from start cell measures actual maze-path distance to all cells
-    ├── Candidate exits: non-corner cells on top / left / right edges
-    ├── Sort by distance descending
-    └── Pick randomly from top 35% → ensures exit is far and varies position
+├── GrowingTree.carve(topology, bias = riverBias)
+│   ├── bias 1.0 → newest frontier node  (Recursive Backtracker, long rivers)
+│   └── bias 0.0 → random frontier node  (Prim-like, bushy)
+│   └── Result: a spanning tree over the shape's cells
+│
+├── Braider.braid(topology, fraction = braidFactor)
+│   └── opens that fraction of dead ends into loops (multiple routes)
+│
+└── Place start/end via Distances (BFS)
+    ├── Orthogonal: start on lowest boundary row; end = farthest boundary cell
+    └── Concentric: goal = centre; entrance = farthest outer-ring cell
 ```
 
-**Guarantee:** Exactly one solution path — the spanning tree property is never violated because:
-- Phase 1 only connects unvisited cells → no cycles
-- Phase 2 only opens a boundary wall → no internal cycles added
+**Guarantees (unit-tested):** the carved graph is always fully connected (every
+maze is solvable), and seeded generation is deterministic. Braiding intentionally
+adds loops — `braidFactor` controls how many — so higher tiers have multiple
+routes rather than a single wall-followable path.
