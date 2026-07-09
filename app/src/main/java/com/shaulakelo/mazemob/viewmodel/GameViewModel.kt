@@ -74,6 +74,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _gems.value = prefs.gems
     }
 
+    // ── Ad-free window (bought with gems) ───────────────────────────────────────
+
+    private val _adsFreeUntil = MutableStateFlow(prefs.adsFreeUntil)
+    val adsFreeUntil: StateFlow<Long> = _adsFreeUntil.asStateFlow()
+
+    /** True right now if a paid ad-free window is still active. */
+    fun isAdFree(): Boolean = prefs.isAdFree()
+
+    /**
+     * Spend [AD_FREE_COST] gems to suppress ads for [AD_FREE_DURATION_HOURS].
+     * Extends any remaining window rather than shortening it. Returns false (no-op)
+     * if the player can't afford it.
+     */
+    fun purchaseAdFree(): Boolean {
+        if (prefs.gems < AD_FREE_COST) return false
+        addGems(-AD_FREE_COST)
+        val base = maxOf(System.currentTimeMillis(), prefs.adsFreeUntil)
+        prefs.adsFreeUntil = base + AD_FREE_DURATION_MS
+        _adsFreeUntil.value = prefs.adsFreeUntil
+        return true
+    }
+
     // ── Sound/music state (hot-reads from prefs) ───────────────────────────────
 
     private val _isSoundMuted = MutableStateFlow(prefs.isSoundMuted)
@@ -101,7 +123,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         // Starter gems granted for finishing the first-time tutorial.
-        const val TUTORIAL_REWARD_GEMS = 50
+        const val TUTORIAL_REWARD_GEMS = 10
+
+        // Gems earned per Classic maze solved.
+        const val CLASSIC_REWARD_GEMS = 1
+
+        // Ad-free purchase: spend this many gems to suppress ads for the window.
+        const val AD_FREE_COST = 50
+        const val AD_FREE_DURATION_HOURS = 24
+        private const val AD_FREE_DURATION_MS = AD_FREE_DURATION_HOURS * 60L * 60L * 1000L
 
         // A tiny, always-identical square maze for the FTUE — small enough to
         // solve in a couple of gestures, fixed seed so coaching is predictable.
@@ -193,6 +223,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             // Classic completions
             prefs.classicCompletedCount++
+            addGems(CLASSIC_REWARD_GEMS)
             if (prefs.classicCompletedCount >= 5)  tryUnlock("classic_5")
             if (prefs.classicCompletedCount >= 20) tryUnlock("classic_20")
             if (elapsed <= 60)      tryUnlock("speed_60")

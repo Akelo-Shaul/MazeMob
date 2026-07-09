@@ -26,6 +26,17 @@ class UserPreferences(context: Context) {
     /** Add [amount] gems (may be negative to spend); never drops below 0. */
     fun addGems(amount: Int) { gems += amount }
 
+    // ── Ad-free window (bought with gems) ───────────────────────────────────────
+
+    /** Epoch millis until which interstitial ads are suppressed (0 = never bought). */
+    var adsFreeUntil: Long
+        get() = prefs.getLong(KEY_ADS_FREE_UNTIL, 0L)
+        set(value) = prefs.edit().putLong(KEY_ADS_FREE_UNTIL, value).apply()
+
+    /** True while a paid ad-free window is still active. */
+    fun isAdFree(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        nowMillis < adsFreeUntil
+
     // ── Sound ─────────────────────────────────────────────────────────────────
 
     var isSoundMuted: Boolean
@@ -100,6 +111,7 @@ class UserPreferences(context: Context) {
         private const val KEY_ACH = "ach__"
         private const val KEY_ONBOARDED = "onboarded"
         private const val KEY_GEMS = "gems"
+        private const val KEY_ADS_FREE_UNTIL = "ads_free_until"
     }
 
 }

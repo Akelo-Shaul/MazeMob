@@ -202,7 +202,11 @@ fun PolarMazeCanvas(
                             playerPos = projectedPolarPos(finger)
                             pathVersion++
                         } else {
+                            // Finger lifted — snap the dot back onto the trail tip
+                            // so it never rests detached out under the last touch.
                             pointer.consume()
+                            syncPlayer()
+                            pathVersion++
                             if (path.last() == maze.endId) finish()
                             break
                         }
@@ -220,8 +224,12 @@ fun PolarMazeCanvas(
             // Smooth bezier through the cell centres so bends read as rounded
             // corners rather than sharp zig-zags — matching the square maze.
             if (path.size >= 2) {
-                val pts = ArrayList<Offset>(path.size)
+                // Include the live player position as the final point so the trail
+                // tip is always coincident with the dot — no gap, ever (mirrors the
+                // square maze's drawSmoothPath tip).
+                val pts = ArrayList<Offset>(path.size + 1)
                 for (id in path) pts.add(nodeCenter(id))
+                pts.add(playerPos)
                 val t = 0.40f
                 val trail = Path()
                 trail.moveTo(pts[0].x, pts[0].y)

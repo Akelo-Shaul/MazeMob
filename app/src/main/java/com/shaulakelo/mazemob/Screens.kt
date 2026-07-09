@@ -152,6 +152,7 @@ fun HomeScreen(
     if (showSettings) {
         SettingsDialog(
             activity = activity,
+            vm = vm,
             onDismiss = { showSettings = false }
         )
     }
@@ -593,6 +594,7 @@ fun GameScreen(
     if (showSettings) {
         SettingsDialog(
             activity = activity,
+            vm = vm,
             onDismiss = { showSettings = false }
         )
     }
@@ -615,7 +617,8 @@ fun GameScreen(
                     vm.resetSolvedFlag()
                     onNext()
                 }
-                if (activity != null) {
+                // Skip the interstitial entirely while a paid ad-free window is active.
+                if (activity != null && !vm.isAdFree()) {
                     adManager.showIfReady(activity, proceed)
                 } else {
                     proceed()
@@ -840,6 +843,10 @@ private fun WinDialog(
                     StatRow("🎯 Target", formatTime(it.targetSeconds), Color.White.copy(alpha = 0.5f))
                     StatRow("↩ Max",    it.maxTurns.toString(),       Color.White.copy(alpha = 0.5f))
                 }
+                // Classic pays out gems per solve.
+                if (advLevel == null) {
+                    StatRow("💎 Earned", "+${GameViewModel.CLASSIC_REWARD_GEMS}", Gold)
+                }
             }
         },
         confirmButton = {
@@ -902,9 +909,12 @@ private fun formatTime(secs: Int) = "%02d:%02d".format(secs / 60, secs % 60)
 @Composable
 private fun SettingsDialog(
     activity: Activity?,
+    vm: GameViewModel,
     onDismiss: () -> Unit
 ) {
     val showPrivacyChoices = activity?.let { ConsentManager.isPrivacyOptionsRequired(it) } == true
+    val gems by vm.gems.collectAsStateWithLifecycle()
+    val adsFreeUntil by vm.adsFreeUntil.collectAsStateWithLifecycle()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -913,20 +923,23 @@ private fun SettingsDialog(
             Text("Settings", color = Gold, fontWeight = FontWeight.Bold)
         },
         text = {
-            if (showPrivacyChoices && activity != null) {
-                TextButton(
-                    onClick = {
-                        ConsentManager.showPrivacyOptionsForm(activity) { onDismiss() }
-                    }
-                ) {
-                    Text("Privacy choices", color = Color.White, fontSize = 15.sp)
-                }
-            } else {
-                Text(
-                    "No settings available.",
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 14.sp
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AdFreeRow(
+                    gems = gems,
+                    adsFreeUntil = adsFreeUntil,
+                    onBuy = { vm.purchaseAdFree() }
                 )
+
+                if (showPrivacyChoices && activity != null) {
+                    TextButton(
+                        onClick = {
+                            ConsentManager.showPrivacyOptionsForm(activity) { onDismiss() }
+                        },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text("Privacy choices", color = Color.White, fontSize = 15.sp)
+                    }
+                }
             }
         },
         confirmButton = {
@@ -935,6 +948,67 @@ private fun SettingsDialog(
             }
         }
     )
+}
+
+/** Settings row: buy an ad-free window with gems, or show time remaining. */
+@Composable
+private fun AdFreeRow(
+    gems: Int,
+    adsFreeUntil: Long,
+    onBuy: () -> Boolean
+) {
+    val now = System.currentTimeMillis()
+    val active = now < adsFreeUntil
+    val canAfford = gems >= GameViewModel.AD_FREE_COST
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("🚫  Remove ads", color = Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        if (active) {
+            Text(
+                "Ads off — ${formatRemaining(adsFreeUntil - now)} left",
+                color = Green,
+                fontSize = 13.sp
+            )
+            // Allow extending the window.
+            Button(
+                onClick = { onBuy() },
+                enabled = canAfford,
+                colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Extend +${GameViewModel.AD_FREE_DURATION_HOURS}h  ·  💎${GameViewModel.AD_FREE_COST}")
+            }
+        } else {
+            Text(
+                "Spend gems for ${GameViewModel.AD_FREE_DURATION_HOURS}h with no interstitial ads.",
+                color = Color.White.copy(alpha = 0.7f),
+                fontSize = 13.sp
+            )
+            Button(
+                onClick = { onBuy() },
+                enabled = canAfford,
+                colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Turn off ads  ·  💎${GameViewModel.AD_FREE_COST}")
+            }
+            if (!canAfford) {
+                Text(
+                    "Need ${GameViewModel.AD_FREE_COST - gems} more 💎 (Classic solves earn gems)",
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 11.sp
+                )
+            }
+        }
+    }
+}
+
+/** "3h 12m" / "45m" from a positive millis duration. */
+private fun formatRemaining(millis: Long): String {
+    val totalMin = (millis / 60_000L).coerceAtLeast(0)
+    val h = totalMin / 60
+    val m = totalMin % 60
+    return if (h > 0) "${h}h ${m}m" else "${m}m"
 }
 
 

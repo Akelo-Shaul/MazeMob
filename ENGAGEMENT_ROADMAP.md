@@ -85,13 +85,18 @@ Sources in §7.
 - [~] **1.1 Interactive onboarding.** A guided FTUE tutorial that runs **once, right
   after Splash and before Home** (the Adventure/Classic menu) — not as Adventure level 1.
   Tiny fixed square maze, coaching text teaches drag-to-trace, guaranteed early win, then
-  **starter gems** (💎50) awarded and shown in a reward panel. Skippable (marks
+  **starter gems** (💎10) awarded and shown in a reward panel. Skippable (marks
   never-again, no reward). Gated by `UserPreferences.hasSeenOnboarding`. New
   `Onboarding.kt` composable + `onboarding` nav route in `MainActivity`.
   *Gems economy pulled forward here:* `UserPreferences.gems` + `GameViewModel.gems`
   StateFlow + a 💎 counter on the Home bar and in-game top bar. **First card pull deferred
-  to Phase 3** (no card model yet); classic/adventure gem *earning* also stays Phase 3 —
-  the tutorial is the only gem source for now.
+  to Phase 3** (no card model yet).
+- [x] **Gem earning + first sink (early slices of P3.1 / P3.4).** Classic solve now pays
+  **💎+1** (`CLASSIC_REWARD_GEMS`), shown in the win dialog. First gem **sink**: spend
+  **💎50** in Settings to turn off interstitial ads for **24h** (`AD_FREE_COST` /
+  `AD_FREE_DURATION_HOURS`, stored as `UserPreferences.adsFreeUntil`; the win-flow
+  interstitial is skipped while active, and the window can be extended). Full card economy
+  and rewarded-ad gem sources still Phase 3.
 
 ### Phase 2 — Daily loop + return hooks (D30 lever + viral surface)
 - [ ] **2.1 Daily Challenge.** One deterministic maze per date — reuse
@@ -200,6 +205,10 @@ screens for Onboarding / DailyChallenge / Collection / Shop.
   streak data-layer fields deferred to their consuming phases; background music deferred
   (needs an audio asset).
 - 2026-07-09 — **Phase 1.1 in progress:** onboarding tutorial runs once after Splash,
-  before Home; teaches drag-to-trace on a tiny fixed maze, grants 💎50 starter gems.
+  before Home; teaches drag-to-trace on a tiny fixed maze, grants 💎10 starter gems.
   Gems economy (persist + VM StateFlow + Home/in-game 💎 counter) pulled forward. First
-  card pull still deferred to Phase 3; tutorial is the only gem source so far.
+  card pull still deferred to Phase 3.
+- 2026-07-09 — **Gem earning + first sink:** Classic solve pays 💎+1; new gem sink in
+  Settings spends 💎50 to disable interstitials for 24h (extendable), gating the win-flow
+  ad. Fixed the polar/circle maze player-dot detaching from the traced path (trail tip now
+  tracks the dot; dot re-syncs on finger-up).
