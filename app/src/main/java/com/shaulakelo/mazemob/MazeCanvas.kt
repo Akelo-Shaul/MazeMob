@@ -47,7 +47,8 @@ fun MazeCanvas(
     maze: MazeData,
     onSolved: () -> Unit,
     modifier: Modifier = Modifier,
-    onTurn: (() -> Unit)? = null
+    onTurn: (() -> Unit)? = null,
+    goalIsGem: Boolean = false
 ) {
     val tracker = remember(maze) { PathTracker(maze) }
     var pathVersion by remember(maze) { mutableIntStateOf(0) }
@@ -77,16 +78,7 @@ fun MazeCanvas(
     // zero jitter, instant response to every touch event.
     var playerPos by remember(maze) { mutableStateOf(Offset.Zero) }
 
-    // ── Pulse animation for the start hint ───────────────────────────────────
-    val pulseScale by rememberInfiniteTransition(label = "pulse").animateFloat(
-        initialValue  = 0.55f,
-        targetValue   = 0.90f,
-        animationSpec = infiniteRepeatable(
-            animation  = tween(700, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
+    // ── Pulse animation for the start hint (fade only — matches all shapes) ──
     val pulseAlpha by rememberInfiniteTransition(label = "pulseAlpha").animateFloat(
         initialValue  = 0.85f,
         targetValue   = 0.20f,
@@ -108,21 +100,35 @@ fun MazeCanvas(
 
     fun bumpPath() { pathVersion++ }
 
-    /** Snap player dot to the tracker's actual current cell (not the raw touch cell). */
+    /** Snap player dot to the tracker's actual current cell (used on start / lift / win). */
     fun syncPlayerPos() {
         tracker.currentCell?.let { playerPos = cellCenter(it.row, it.col) }
     }
 
-    fun handleDragTo(touchRow: Int, touchCol: Int) {
-        val beforeSize = tracker.path.size
+    /** Dot position gliding under the finger, projected onto the open corridor. */
+    fun projectedPlayerPos(finger: Offset): Offset {
+        val cur = tracker.currentCell ?: return playerPos
+        val center = cellCenter(cur.row, cur.col)
+        val neighbors = buildList {
+            if (maze.canMoveUp(cur.row, cur.col))    add(cellCenter(cur.row - 1, cur.col))
+            if (maze.canMoveDown(cur.row, cur.col))  add(cellCenter(cur.row + 1, cur.col))
+            if (maze.canMoveLeft(cur.row, cur.col))  add(cellCenter(cur.row, cur.col - 1))
+            if (maze.canMoveRight(cur.row, cur.col)) add(cellCenter(cur.row, cur.col + 1))
+        }
+        return railProject(center, neighbors, finger)
+    }
+
+    fun handleDragTo(finger: Offset, touchRow: Int, touchCol: Int) {
         val before     = tracker.currentCell ?: return
+        val beforeSize = tracker.path.size
 
-        // PathTracker now walks multi-cell gaps internally, so even fast swipes
-        // that jump several cells in one frame are handled correctly.
-        if (!tracker.onDragToCell(touchRow, touchCol)) return
+        // PathTracker walks multi-cell gaps internally, so fast swipes are handled.
+        tracker.onDragToCell(touchRow, touchCol)
 
+        // Glide the dot toward the finger along the open corridor every frame —
+        // including sub-cell motion when no new cell was committed.
+        playerPos = projectedPlayerPos(finger)
         bumpPath()
-        syncPlayerPos()   // always track the tracker's cell, not the touch cell
 
         // Turn detection: compare direction of net movement
         if (tracker.path.size > beforeSize) {
@@ -199,7 +205,7 @@ fun MazeCanvas(
                                 offsetX,
                                 offsetY
                             )
-                            handleDragTo(row, col)
+                            handleDragTo(pointer.position, row, col)
                             // Complete the instant the trail reaches the end —
                             // don't wait for the finger to lift (which lets the
                             // player drag off the goal and miss the win).
@@ -239,17 +245,18 @@ fun MazeCanvas(
                 size    = Size(mazeWidth, mazeHeight)
             )
 
-            // ── Start / end highlights ────────────────────────────────────────
-            drawRect(
-                color   = ColorStart.copy(alpha = 0.30f),
-                topLeft = Offset(offsetX + maze.startCol * cellSize, offsetY + maze.startRow * cellSize),
-                size    = Size(cellSize, cellSize)
-            )
-            drawRect(
-                color   = ColorEnd.copy(alpha = 0.30f),
-                topLeft = Offset(offsetX + maze.endCol * cellSize, offsetY + maze.endRow * cellSize),
-                size    = Size(cellSize, cellSize)
-            )
+            // ── End highlight ─────────────────────────────────────────────────
+            // The start is marked only by the pulsing ring (matching the circle
+            // and diamond mazes) — no filled start cell.
+            // In Classic the goal is a diamond gem (drawn on top, after the walls);
+            // otherwise a simple red tint marks the exit cell.
+            if (!goalIsGem) {
+                drawRect(
+                    color   = ColorEnd.copy(alpha = 0.30f),
+                    topLeft = Offset(offsetX + maze.endCol * cellSize, offsetY + maze.endRow * cellSize),
+                    size    = Size(cellSize, cellSize)
+                )
+            }
 
             // ── Smooth path trail ─────────────────────────────────────────────
             // The trail tip follows playerPos exactly — no animated lag means
@@ -284,41 +291,48 @@ fun MazeCanvas(
                 }
             }
 
+            // ── Goal gem (Classic) ────────────────────────────────────────────
+            if (goalIsGem) {
+                drawGem(cellCenter(maze.endRow, maze.endCol), cellSize * 0.95f)
+            }
+
             // ── Pulsing start ring (before first move) ────────────────────────
             if (!playerHasMoved) {
                 val center = cellCenter(maze.startRow, maze.startCol)
                 drawCircle(
                     color  = ColorPulse.copy(alpha = pulseAlpha),
-                    radius = cellSize * 0.5f * pulseScale,
+                    radius = cellSize * 0.45f,
                     center = center,
-                    style  = Stroke(width = cellSize * 0.06f)
+                    style  = Stroke(width = cellSize * 0.08f)
                 )
             }
 
             // ── Player dot ────────────────────────────────────────────────────
-            if (tracker.currentCell != null) {
-                // Outer glow
-                drawCircle(
-                    color  = ColorPlayer.copy(alpha = 0.25f),
-                    radius = cellSize * 0.28f,
-                    center = playerPos
+            // Shown at the start cell from the beginning (like the circle/diamond
+            // mazes), then follows the trail once the player starts dragging.
+            val dotPos = if (tracker.currentCell != null) playerPos
+                         else cellCenter(maze.startRow, maze.startCol)
+            // Outer glow
+            drawCircle(
+                color  = ColorPlayer.copy(alpha = 0.25f),
+                radius = cellSize * 0.28f,
+                center = dotPos
+            )
+            // Solid dot
+            drawCircle(
+                color  = ColorPlayer,
+                radius = cellSize * 0.18f,
+                center = dotPos
+            )
+            // Specular highlight
+            drawCircle(
+                color  = Color.White.copy(alpha = 0.45f),
+                radius = cellSize * 0.07f,
+                center = Offset(
+                    dotPos.x - cellSize * 0.05f,
+                    dotPos.y - cellSize * 0.05f
                 )
-                // Solid dot
-                drawCircle(
-                    color  = ColorPlayer,
-                    radius = cellSize * 0.18f,
-                    center = playerPos
-                )
-                // Specular highlight
-                drawCircle(
-                    color  = Color.White.copy(alpha = 0.45f),
-                    radius = cellSize * 0.07f,
-                    center = Offset(
-                        playerPos.x - cellSize * 0.05f,
-                        playerPos.y - cellSize * 0.05f
-                    )
-                )
-            }
+            )
         }
     }
 }

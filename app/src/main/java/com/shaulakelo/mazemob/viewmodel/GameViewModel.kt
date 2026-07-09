@@ -9,8 +9,10 @@ import com.shaulakelo.mazemob.data.AdventureLevel
 import com.shaulakelo.mazemob.data.AdventureLevels
 import com.shaulakelo.mazemob.data.Maze
 import com.shaulakelo.mazemob.data.MazeShape
+import com.shaulakelo.mazemob.data.StarRating
 import com.shaulakelo.mazemob.data.UserPreferences
 import com.shaulakelo.mazemob.engine.MazeGenerator
+import com.shaulakelo.mazemob.feedback.GameFeedback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -23,6 +25,11 @@ import java.util.Calendar
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
     val prefs = UserPreferences(application)
+
+    // Tactile + audible "juice" for turns and wins.
+    private val feedback = GameFeedback(application).apply {
+        soundEnabled = !prefs.isSoundMuted
+    }
 
     // ── Maze state ────────────────────────────────────────────────────────────
 
@@ -38,6 +45,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _solved = MutableStateFlow(false)
     val solved: StateFlow<Boolean> = _solved.asStateFlow()
 
+    /** Stars earned on the just-solved Adventure level (0 = classic / not solved). */
+    private val _lastStars = MutableStateFlow(0)
+    val lastStars: StateFlow<Int> = _lastStars.asStateFlow()
+
     // ── Timer ─────────────────────────────────────────────────────────────────
 
     private val _elapsedSeconds = MutableStateFlow(0)
@@ -51,6 +62,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val  turnCount: StateFlow<Int> = _turnCount.asStateFlow()
 
     private var hadWrongTurn = false
+
+    // ── Gems (soft currency) ────────────────────────────────────────────────────
+
+    private val _gems = MutableStateFlow(prefs.gems)
+    val gems: StateFlow<Int> = _gems.asStateFlow()
+
+    /** Add [amount] gems (persisted + reflected in the HUD). */
+    fun addGems(amount: Int) {
+        prefs.addGems(amount)
+        _gems.value = prefs.gems
+    }
 
     // ── Sound/music state (hot-reads from prefs) ───────────────────────────────
 
@@ -70,13 +92,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var currentMode: String = "adventure"
     private var currentLevel: Int = 1
 
-    private companion object {
+    companion object {
         // Every shape appears in Classic so it isn't always a square.
-        val CLASSIC_SHAPES = listOf(
+        private val CLASSIC_SHAPES = listOf(
             MazeShape.Square,
             MazeShape.Circle,
             MazeShape.Diamond
         )
+
+        // Starter gems granted for finishing the first-time tutorial.
+        const val TUTORIAL_REWARD_GEMS = 50
+
+        // A tiny, always-identical square maze for the FTUE — small enough to
+        // solve in a couple of gestures, fixed seed so coaching is predictable.
+        private const val TUTORIAL_SEED = 20260709L
     }
 
     // ═════════════════════════════════════════════════════════════════════════
@@ -96,6 +125,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             riverBias = spec.riverBias,
             braidFactor = spec.braidFactor,
             shape = spec.shape
+        )
+    }
+
+    /** Tutorial (FTUE) = a tiny fixed square maze used only by the onboarding
+     *  screen. Kept separate from Adventure/Classic so completing it doesn't
+     *  touch stars, achievements, best-times or ads — see [completeTutorial]. */
+    fun loadTutorialMaze() {
+        currentMode = "tutorial"
+        _adventureLevel.value = null
+        generateMaze(
+            rows = 6,
+            cols = 6,
+            seed = TUTORIAL_SEED,
+            riverBias = 0.55f,
+            braidFactor = 0f,
+            shape = MazeShape.Square
         )
     }
 
@@ -125,9 +170,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val elapsed = _elapsedSeconds.value
 
+        if (currentMode == "tutorial") {
+            // FTUE: grant starter gems once, mark onboarding done. No stars,
+            // achievements, best-times or ads.
+            if (!prefs.hasSeenOnboarding) {
+                prefs.hasSeenOnboarding = true
+                addGems(TUTORIAL_REWARD_GEMS)
+            }
+            feedback.onWin()
+            return
+        }
+
         if (currentMode == "adventure") {
             prefs.completeAdventureLevel(currentLevel)
             prefs.updateBestTime(currentLevel, elapsed)
+            val spec = _adventureLevel.value
+            _lastStars.value = if (spec != null) {
+                StarRating.stars(elapsed, _turnCount.value, spec.targetSeconds, spec.maxTurns)
+            } else 0
+            prefs.updateStars(currentLevel, _lastStars.value)
             checkAchievements(elapsed)
         } else {
             // Classic completions
@@ -143,13 +204,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // Night owl
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         if (hour >= 0 && hour < 4) tryUnlock("night_owl")
+
+        feedback.onWin()
     }
 
     fun resetSolvedFlag() { _solved.value = false }
 
+    /** Dismiss the tutorial without a reward (user tapped Skip). */
+    fun skipTutorial() {
+        stopTimer()
+        prefs.hasSeenOnboarding = true
+    }
+
     fun recordWrongTurn() { hadWrongTurn = true }
 
-    fun incrementTurnCount() { _turnCount.value++ }
+    fun incrementTurnCount() { _turnCount.value++; feedback.onTurn() }
 
     // ═════════════════════════════════════════════════════════════════════════
     // Internal
@@ -165,6 +234,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _maze.value = null
         _solved.value = false
         _turnCount.value = 0
+        _lastStars.value = 0
         hadWrongTurn = false
         stopTimer()
 
@@ -213,6 +283,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         stopTimer()
+        feedback.release()
     }
 
 }

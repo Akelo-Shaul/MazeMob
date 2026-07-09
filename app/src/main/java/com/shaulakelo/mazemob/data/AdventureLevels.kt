@@ -84,8 +84,9 @@ object AdventureLevels {
                         size = lerpInt(tier.sizeFrom, tier.sizeTo, t),
                         riverBias = lerp(tier.biasFrom, tier.biasTo, t),
                         braidFactor = lerp(tier.braidFrom, tier.braidTo, t),
-                        // Smooth global ramp for pacing targets.
-                        targetSeconds = (120 - (number - 1) * 2.1f).toInt().coerceAtLeast(12),
+                        // Smooth global ramp for pacing targets, quartered.
+                        targetSeconds = ((120 - (number - 1) * 2.1f).toInt().coerceAtLeast(12) / 4)
+                            .coerceAtLeast(1),
                         maxTurns = 25 + (number - 1) * 5,
                         difficulty = tier.difficulty,
                         shape = tier.shapeAt(i)

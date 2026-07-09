@@ -58,7 +58,8 @@ fun PolarMazeCanvas(
     maze: PolarMazeData,
     onSolved: () -> Unit,
     modifier: Modifier = Modifier,
-    onTurn: (() -> Unit)? = null
+    onTurn: (() -> Unit)? = null,
+    goalIsGem: Boolean = false
 ) {
     val sides = (maze.shape as? MazeShape.Concentric)?.ringSides ?: 0
 
@@ -95,6 +96,14 @@ fun PolarMazeCanvas(
     }
 
     fun syncPlayer() { playerPos = nodeCenter(path.last()) }
+
+    /** Dot position gliding under the finger, projected onto the open corridor. */
+    fun projectedPolarPos(finger: Offset): Offset {
+        val cur = path.last()
+        val center = nodeCenter(cur)
+        val neighbors = maze.open[cur].map { nodeCenter(it) }
+        return railProject(center, neighbors, finger)
+    }
 
     fun finish() {
         if (finished) return
@@ -187,7 +196,11 @@ fun PolarMazeCanvas(
                         val pointer = event.changes.firstOrNull() ?: break
                         if (pointer.pressed) {
                             pointer.consume()
-                            walkToward(pixelToNode(pointer.position.x, pointer.position.y))
+                            val finger = pointer.position
+                            walkToward(pixelToNode(finger.x, finger.y))
+                            // Glide the dot under the finger along the open corridor.
+                            playerPos = projectedPolarPos(finger)
+                            pathVersion++
                         } else {
                             pointer.consume()
                             if (path.last() == maze.endId) finish()
@@ -263,7 +276,11 @@ fun PolarMazeCanvas(
             }
 
             // ── Goal (centre) ─────────────────────────────────────────────────
-            drawCircle(ColorEnd.copy(alpha = 0.85f), radius = rh * 0.34f, center = Offset(cx, cy))
+            if (goalIsGem) {
+                drawGem(Offset(cx, cy), rh * 1.4f)
+            } else {
+                drawCircle(ColorEnd.copy(alpha = 0.85f), radius = rh * 0.34f, center = Offset(cx, cy))
+            }
 
             // ── Start highlight (pulsing) ─────────────────────────────────────
             val startPos = nodeCenter(maze.startId)

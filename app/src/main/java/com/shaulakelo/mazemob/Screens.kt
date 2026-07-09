@@ -1,6 +1,7 @@
 package com.shaulakelo.mazemob
 
 import android.app.Activity
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -144,6 +145,7 @@ fun HomeScreen(
 ) {
     val soundMuted by vm.isSoundMuted.collectAsStateWithLifecycle()
     val musicMuted by vm.isMusicMuted.collectAsStateWithLifecycle()
+    val gems by vm.gems.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
     val activity = LocalContext.current as? Activity
 
@@ -160,6 +162,14 @@ fun HomeScreen(
             .background(Brush.verticalGradient(listOf(BgDark, NavyDark)))
             .systemBarsPadding()
     ) {
+        // Gem balance top-left
+        GemChip(
+            gems = gems,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(16.dp)
+        )
+
         // Settings button top-right
         IconButton(
             onClick = { showSettings = true },
@@ -236,6 +246,26 @@ private fun HomeButton(
         ) {
             ButtonContent(label, subtitle, Color.White)
         }
+    }
+}
+
+/** Compact 💎 balance pill, reused on Home and the in-game HUD. */
+@Composable
+private fun GemChip(gems: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .background(Gold.copy(alpha = 0.15f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("💎", fontSize = 14.sp)
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = gems.toString(),
+            color = Gold,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
@@ -329,6 +359,7 @@ fun AdventureLevelSelectedScreen(
                     completed = completed,
                     unlocked = unlocked,
                     bestTime = if (completed) vm.prefs.getBestTime(level.number) else null,
+                    stars = if (completed) vm.prefs.getStars(level.number) else 0,
                     onClick = { if (unlocked) onLevelSelected(level.number)}
                 )
             }
@@ -342,6 +373,7 @@ private fun AdventureLevelCell(
     completed: Boolean,
     unlocked: Boolean,
     bestTime: Int?,
+    stars: Int,
     onClick: () -> Unit
 ) {
     val bg = when {
@@ -369,6 +401,17 @@ private fun AdventureLevelCell(
                 fontSize = if (!unlocked) 16.sp else 18.sp,
                 fontWeight = FontWeight.Bold
             )
+            if (completed) {
+                Row(horizontalArrangement = Arrangement.Center) {
+                    for (i in 0 until 3) {
+                        Text(
+                            text = "★",
+                            fontSize = 9.sp,
+                            color = if (i < stars) Gold else Color.White.copy(alpha = 0.35f)
+                        )
+                    }
+                }
+            }
             if (completed && bestTime != null) {
                 Text(
                     text = "%d:%02d".format(bestTime / 60, bestTime % 60),
@@ -539,9 +582,11 @@ fun GameScreen(
     val solved by vm.solved.collectAsStateWithLifecycle()
     val elapsed by vm.elapsedSeconds.collectAsStateWithLifecycle()
     val turnCount by vm.turnCount.collectAsStateWithLifecycle()
+    val lastStars by vm.lastStars.collectAsStateWithLifecycle()
     val soundMuted by vm.isSoundMuted.collectAsStateWithLifecycle()
     val musicMuted by vm.isMusicMuted.collectAsStateWithLifecycle()
     val newAch by vm.newAchievement.collectAsStateWithLifecycle()
+    val gems by vm.gems.collectAsStateWithLifecycle()
 
     var showSettings by remember { mutableStateOf(false) }
 
@@ -563,6 +608,7 @@ fun GameScreen(
         WinDialog(
             elapsed = elapsed,
             turnCount = turnCount,
+            stars = lastStars,
             advLevel = advLevel,
             onNext = {
                 val proceed = {
@@ -614,6 +660,7 @@ fun GameScreen(
             advLevel = advLevel,
             elapsed = elapsed,
             turnCount = turnCount,
+            gems = gems,
             onSettings = { showSettings = true },
             onHome = onHome,
             onReplay = {
@@ -635,18 +682,21 @@ fun GameScreen(
                     .fillMaxSize()
                     .padding(horizontal = 16.dp, vertical = 16.dp)
                 // Pick the renderer/input for this maze's topology.
+                val goalIsGem = mode == "classic"
                 when (currentMaze) {
                     is com.shaulakelo.mazemob.data.MazeData -> MazeCanvas(
                         maze = currentMaze,
                         onSolved = { vm.onMazeSolved() },
                         onTurn = { vm.incrementTurnCount() },
-                        modifier = mazeModifier
+                        modifier = mazeModifier,
+                        goalIsGem = goalIsGem
                     )
                     is com.shaulakelo.mazemob.data.PolarMazeData -> PolarMazeCanvas(
                         maze = currentMaze,
                         onSolved = { vm.onMazeSolved() },
                         onTurn = { vm.incrementTurnCount() },
-                        modifier = mazeModifier
+                        modifier = mazeModifier,
+                        goalIsGem = goalIsGem
                     )
                 }
             }
@@ -673,6 +723,11 @@ fun GameScreen(
 
 
     }
+
+    // Celebratory confetti burst on win (drawn over the game, under the dialog).
+    if (solved) {
+        ConfettiOverlay(modifier = Modifier.fillMaxSize())
+    }
 }
 
 // ── Game HUD ──────────────────────────────────────────────────────────────────
@@ -682,6 +737,7 @@ private fun GameHud(
     advLevel: AdventureLevel?,
     elapsed: Int,
     turnCount: Int,
+    gems: Int,
     onSettings: () -> Unit,
     onHome: () -> Unit,
     onReplay: () -> Unit
@@ -698,6 +754,9 @@ private fun GameHud(
         IconButton(onClick = onHome) {
             Icon(Icons.Default.Home, contentDescription = "Home", tint = Color.White)
         }
+
+        // Gem balance
+        GemChip(gems = gems)
 
         //Level label
         Text(
@@ -743,6 +802,7 @@ private fun InfoChip(label: String, value: String, color: Color) {
 private fun WinDialog(
     elapsed: Int,
     turnCount: Int,
+    stars: Int,
     advLevel: AdventureLevel?,
     onNext: () -> Unit,
     onRetry: () -> Unit,
@@ -763,6 +823,15 @@ private fun WinDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Stars (Adventure only) — the mastery payoff, revealed with a pop.
+                if (advLevel != null) {
+                    StarRow(
+                        stars = stars,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp)
+                    )
+                }
                 StatRow("⏱ Time",   formatTime(elapsed),
                     if (advLevel != null && beatTarget) Green else Color.White)
                 StatRow("↩ Turns", turnCount.toString(),
@@ -785,6 +854,35 @@ private fun WinDialog(
             }
         }
     )
+}
+
+/** Three stars; earned ones are gold and pop in with a staggered bounce. */
+@Composable
+private fun StarRow(stars: Int, modifier: Modifier = Modifier, starSize: Int = 40) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (i in 0 until 3) {
+            val earned = i < stars
+            val scale = remember(stars, i) { Animatable(if (earned) 0f else 1f) }
+            LaunchedEffect(stars, i) {
+                if (earned) {
+                    delay(110L * i)
+                    scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                }
+            }
+            Text(
+                text = "★",
+                fontSize = starSize.sp,
+                color = if (earned) Gold else Color.White.copy(alpha = 0.18f),
+                modifier = Modifier
+                    .scale(scale.value)
+                    .padding(horizontal = 3.dp)
+            )
+        }
+    }
 }
 
 @Composable
