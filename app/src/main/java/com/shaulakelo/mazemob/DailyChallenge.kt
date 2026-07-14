@@ -71,6 +71,9 @@ fun DailyChallengeScreen(
     // Only load a playable maze if it isn't already scored today.
     LaunchedEffect(Unit) { if (!alreadyDone) vm.loadDailyMaze() }
 
+    // Require two back presses to leave (no UI).
+    DoubleBackHandler(onExit = { vm.resetSolvedFlag(); onHome() })
+
     val showResult = alreadyDone || solved
 
     Column(

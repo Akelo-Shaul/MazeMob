@@ -168,6 +168,7 @@ fun MazeApp(interstitialAdManager: InterstitialAdManager) {
                     }
                 },
                 onHome = { navController.popBackStack(Routes.HOME, inclusive = false) },
+                onBack = { navController.popBackStack() },
                 adManager = interstitialAdManager,
                 vm     = vm
             )
@@ -198,6 +199,7 @@ fun MazeApp(interstitialAdManager: InterstitialAdManager) {
                     }
                 },
                 onHome = { navController.popBackStack(Routes.HOME, inclusive = false) },
+                onBack = { navController.popBackStack() },
                 adManager = interstitialAdManager,
                 vm     = vm
             )

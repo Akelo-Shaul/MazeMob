@@ -584,9 +584,13 @@ fun GameScreen(
     level: Int = 1,         // Adventure only
     onNext: () -> Unit,
     onHome: () -> Unit,
+    onBack: () -> Unit,
     adManager: InterstitialAdManager,
     vm: GameViewModel = viewModel()
 ) {
+    // Require two back presses to leave a game (no UI).
+    DoubleBackHandler(onExit = onBack)
+
     val activity = LocalContext.current as? Activity
     val maze by vm.maze.collectAsStateWithLifecycle()
     val advLevel by vm.adventureLevel.collectAsStateWithLifecycle()
