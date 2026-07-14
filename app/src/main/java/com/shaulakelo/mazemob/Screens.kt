@@ -1,6 +1,7 @@
 package com.shaulakelo.mazemob
 
 import android.app.Activity
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -139,17 +140,21 @@ fun SplashScreen(onFinished: () -> Unit) {
 fun HomeScreen(
     onClassic: () -> Unit,
     onAdventure: () -> Unit,
+    onDaily: () -> Unit,
     onAchievements: () -> Unit,
     vm: GameViewModel = viewModel()
 ) {
     val soundMuted by vm.isSoundMuted.collectAsStateWithLifecycle()
     val musicMuted by vm.isMusicMuted.collectAsStateWithLifecycle()
+    val gems by vm.gems.collectAsStateWithLifecycle()
+    val dailyDone = vm.isDailyDoneToday()
     var showSettings by remember { mutableStateOf(false) }
     val activity = LocalContext.current as? Activity
 
     if (showSettings) {
         SettingsDialog(
             activity = activity,
+            vm = vm,
             onDismiss = { showSettings = false }
         )
     }
@@ -160,6 +165,14 @@ fun HomeScreen(
             .background(Brush.verticalGradient(listOf(BgDark, NavyDark)))
             .systemBarsPadding()
     ) {
+        // Gem balance top-left
+        GemChip(
+            gems = gems,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(16.dp)
+        )
+
         // Settings button top-right
         IconButton(
             onClick = { showSettings = true },
@@ -205,6 +218,15 @@ fun HomeScreen(
                 onClick = onClassic,
                 outlined = true
             )
+            Spacer(Modifier.height(16.dp))
+            // Daily Challenge
+            HomeButton(
+                label = "📅  Daily Challenge",
+                subtitle = if (dailyDone) "Done today — come back tomorrow" else "New maze every day",
+                color = Green,
+                onClick = onDaily,
+                outlined = true
+            )
         }
     }
 }
@@ -236,6 +258,26 @@ private fun HomeButton(
         ) {
             ButtonContent(label, subtitle, Color.White)
         }
+    }
+}
+
+/** Compact 💎 balance pill, reused on Home and the in-game HUD. */
+@Composable
+private fun GemChip(gems: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .background(Gold.copy(alpha = 0.15f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("💎", fontSize = 14.sp)
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = gems.toString(),
+            color = Gold,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
@@ -329,6 +371,7 @@ fun AdventureLevelSelectedScreen(
                     completed = completed,
                     unlocked = unlocked,
                     bestTime = if (completed) vm.prefs.getBestTime(level.number) else null,
+                    stars = if (completed) vm.prefs.getStars(level.number) else 0,
                     onClick = { if (unlocked) onLevelSelected(level.number)}
                 )
             }
@@ -342,6 +385,7 @@ private fun AdventureLevelCell(
     completed: Boolean,
     unlocked: Boolean,
     bestTime: Int?,
+    stars: Int,
     onClick: () -> Unit
 ) {
     val bg = when {
@@ -369,6 +413,17 @@ private fun AdventureLevelCell(
                 fontSize = if (!unlocked) 16.sp else 18.sp,
                 fontWeight = FontWeight.Bold
             )
+            if (completed) {
+                Row(horizontalArrangement = Arrangement.Center) {
+                    for (i in 0 until 3) {
+                        Text(
+                            text = "★",
+                            fontSize = 9.sp,
+                            color = if (i < stars) Gold else Color.White.copy(alpha = 0.35f)
+                        )
+                    }
+                }
+            }
             if (completed && bestTime != null) {
                 Text(
                     text = "%d:%02d".format(bestTime / 60, bestTime % 60),
@@ -529,9 +584,13 @@ fun GameScreen(
     level: Int = 1,         // Adventure only
     onNext: () -> Unit,
     onHome: () -> Unit,
+    onBack: () -> Unit,
     adManager: InterstitialAdManager,
     vm: GameViewModel = viewModel()
 ) {
+    // Require two back presses to leave a game (no UI).
+    DoubleBackHandler(onExit = onBack)
+
     val activity = LocalContext.current as? Activity
     val maze by vm.maze.collectAsStateWithLifecycle()
     val advLevel by vm.adventureLevel.collectAsStateWithLifecycle()
@@ -539,15 +598,18 @@ fun GameScreen(
     val solved by vm.solved.collectAsStateWithLifecycle()
     val elapsed by vm.elapsedSeconds.collectAsStateWithLifecycle()
     val turnCount by vm.turnCount.collectAsStateWithLifecycle()
+    val lastStars by vm.lastStars.collectAsStateWithLifecycle()
     val soundMuted by vm.isSoundMuted.collectAsStateWithLifecycle()
     val musicMuted by vm.isMusicMuted.collectAsStateWithLifecycle()
     val newAch by vm.newAchievement.collectAsStateWithLifecycle()
+    val gems by vm.gems.collectAsStateWithLifecycle()
 
     var showSettings by remember { mutableStateOf(false) }
 
     if (showSettings) {
         SettingsDialog(
             activity = activity,
+            vm = vm,
             onDismiss = { showSettings = false }
         )
     }
@@ -563,13 +625,15 @@ fun GameScreen(
         WinDialog(
             elapsed = elapsed,
             turnCount = turnCount,
+            stars = lastStars,
             advLevel = advLevel,
             onNext = {
                 val proceed = {
                     vm.resetSolvedFlag()
                     onNext()
                 }
-                if (activity != null) {
+                // Skip the interstitial entirely while a paid ad-free window is active.
+                if (activity != null && !vm.isAdFree()) {
                     adManager.showIfReady(activity, proceed)
                 } else {
                     proceed()
@@ -614,6 +678,7 @@ fun GameScreen(
             advLevel = advLevel,
             elapsed = elapsed,
             turnCount = turnCount,
+            gems = gems,
             onSettings = { showSettings = true },
             onHome = onHome,
             onReplay = {
@@ -635,18 +700,21 @@ fun GameScreen(
                     .fillMaxSize()
                     .padding(horizontal = 16.dp, vertical = 16.dp)
                 // Pick the renderer/input for this maze's topology.
+                val goalIsGem = mode == "classic"
                 when (currentMaze) {
                     is com.shaulakelo.mazemob.data.MazeData -> MazeCanvas(
                         maze = currentMaze,
                         onSolved = { vm.onMazeSolved() },
                         onTurn = { vm.incrementTurnCount() },
-                        modifier = mazeModifier
+                        modifier = mazeModifier,
+                        goalIsGem = goalIsGem
                     )
                     is com.shaulakelo.mazemob.data.PolarMazeData -> PolarMazeCanvas(
                         maze = currentMaze,
                         onSolved = { vm.onMazeSolved() },
                         onTurn = { vm.incrementTurnCount() },
-                        modifier = mazeModifier
+                        modifier = mazeModifier,
+                        goalIsGem = goalIsGem
                     )
                 }
             }
@@ -673,6 +741,11 @@ fun GameScreen(
 
 
     }
+
+    // Celebratory confetti burst on win (drawn over the game, under the dialog).
+    if (solved) {
+        ConfettiOverlay(modifier = Modifier.fillMaxSize())
+    }
 }
 
 // ── Game HUD ──────────────────────────────────────────────────────────────────
@@ -682,6 +755,7 @@ private fun GameHud(
     advLevel: AdventureLevel?,
     elapsed: Int,
     turnCount: Int,
+    gems: Int,
     onSettings: () -> Unit,
     onHome: () -> Unit,
     onReplay: () -> Unit
@@ -698,6 +772,9 @@ private fun GameHud(
         IconButton(onClick = onHome) {
             Icon(Icons.Default.Home, contentDescription = "Home", tint = Color.White)
         }
+
+        // Gem balance
+        GemChip(gems = gems)
 
         //Level label
         Text(
@@ -743,6 +820,7 @@ private fun InfoChip(label: String, value: String, color: Color) {
 private fun WinDialog(
     elapsed: Int,
     turnCount: Int,
+    stars: Int,
     advLevel: AdventureLevel?,
     onNext: () -> Unit,
     onRetry: () -> Unit,
@@ -763,6 +841,15 @@ private fun WinDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Stars (Adventure only) — the mastery payoff, revealed with a pop.
+                if (advLevel != null) {
+                    StarRow(
+                        stars = stars,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp)
+                    )
+                }
                 StatRow("⏱ Time",   formatTime(elapsed),
                     if (advLevel != null && beatTarget) Green else Color.White)
                 StatRow("↩ Turns", turnCount.toString(),
@@ -770,6 +857,10 @@ private fun WinDialog(
                 advLevel?.let {
                     StatRow("🎯 Target", formatTime(it.targetSeconds), Color.White.copy(alpha = 0.5f))
                     StatRow("↩ Max",    it.maxTurns.toString(),       Color.White.copy(alpha = 0.5f))
+                }
+                // Classic pays out gems per solve.
+                if (advLevel == null) {
+                    StatRow("💎 Earned", "+${GameViewModel.CLASSIC_REWARD_GEMS}", Gold)
                 }
             }
         },
@@ -785,6 +876,35 @@ private fun WinDialog(
             }
         }
     )
+}
+
+/** Three stars; earned ones are gold and pop in with a staggered bounce. */
+@Composable
+private fun StarRow(stars: Int, modifier: Modifier = Modifier, starSize: Int = 40) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (i in 0 until 3) {
+            val earned = i < stars
+            val scale = remember(stars, i) { Animatable(if (earned) 0f else 1f) }
+            LaunchedEffect(stars, i) {
+                if (earned) {
+                    delay(110L * i)
+                    scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                }
+            }
+            Text(
+                text = "★",
+                fontSize = starSize.sp,
+                color = if (earned) Gold else Color.White.copy(alpha = 0.18f),
+                modifier = Modifier
+                    .scale(scale.value)
+                    .padding(horizontal = 3.dp)
+            )
+        }
+    }
 }
 
 @Composable
@@ -804,9 +924,12 @@ private fun formatTime(secs: Int) = "%02d:%02d".format(secs / 60, secs % 60)
 @Composable
 private fun SettingsDialog(
     activity: Activity?,
+    vm: GameViewModel,
     onDismiss: () -> Unit
 ) {
     val showPrivacyChoices = activity?.let { ConsentManager.isPrivacyOptionsRequired(it) } == true
+    val gems by vm.gems.collectAsStateWithLifecycle()
+    val adsFreeUntil by vm.adsFreeUntil.collectAsStateWithLifecycle()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -815,20 +938,23 @@ private fun SettingsDialog(
             Text("Settings", color = Gold, fontWeight = FontWeight.Bold)
         },
         text = {
-            if (showPrivacyChoices && activity != null) {
-                TextButton(
-                    onClick = {
-                        ConsentManager.showPrivacyOptionsForm(activity) { onDismiss() }
-                    }
-                ) {
-                    Text("Privacy choices", color = Color.White, fontSize = 15.sp)
-                }
-            } else {
-                Text(
-                    "No settings available.",
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 14.sp
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AdFreeRow(
+                    gems = gems,
+                    adsFreeUntil = adsFreeUntil,
+                    onBuy = { vm.purchaseAdFree() }
                 )
+
+                if (showPrivacyChoices && activity != null) {
+                    TextButton(
+                        onClick = {
+                            ConsentManager.showPrivacyOptionsForm(activity) { onDismiss() }
+                        },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text("Privacy choices", color = Color.White, fontSize = 15.sp)
+                    }
+                }
             }
         },
         confirmButton = {
@@ -837,6 +963,67 @@ private fun SettingsDialog(
             }
         }
     )
+}
+
+/** Settings row: buy an ad-free window with gems, or show time remaining. */
+@Composable
+private fun AdFreeRow(
+    gems: Int,
+    adsFreeUntil: Long,
+    onBuy: () -> Boolean
+) {
+    val now = System.currentTimeMillis()
+    val active = now < adsFreeUntil
+    val canAfford = gems >= GameViewModel.AD_FREE_COST
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("🚫  Remove ads", color = Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        if (active) {
+            Text(
+                "Ads off — ${formatRemaining(adsFreeUntil - now)} left",
+                color = Green,
+                fontSize = 13.sp
+            )
+            // Allow extending the window.
+            Button(
+                onClick = { onBuy() },
+                enabled = canAfford,
+                colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Extend +${GameViewModel.AD_FREE_DURATION_HOURS}h  ·  💎${GameViewModel.AD_FREE_COST}")
+            }
+        } else {
+            Text(
+                "Spend gems for ${GameViewModel.AD_FREE_DURATION_HOURS}h with no interstitial ads.",
+                color = Color.White.copy(alpha = 0.7f),
+                fontSize = 13.sp
+            )
+            Button(
+                onClick = { onBuy() },
+                enabled = canAfford,
+                colors = ButtonDefaults.buttonColors(containerColor = Blue),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Turn off ads  ·  💎${GameViewModel.AD_FREE_COST}")
+            }
+            if (!canAfford) {
+                Text(
+                    "Need ${GameViewModel.AD_FREE_COST - gems} more 💎 (Classic solves earn gems)",
+                    color = Color.White.copy(alpha = 0.5f),
+                    fontSize = 11.sp
+                )
+            }
+        }
+    }
+}
+
+/** "3h 12m" / "45m" from a positive millis duration. */
+private fun formatRemaining(millis: Long): String {
+    val totalMin = (millis / 60_000L).coerceAtLeast(0)
+    val h = totalMin / 60
+    val m = totalMin % 60
+    return if (h > 0) "${h}h ${m}m" else "${m}m"
 }
 
 

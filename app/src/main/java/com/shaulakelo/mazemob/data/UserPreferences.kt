@@ -10,6 +10,60 @@ class UserPreferences(context: Context) {
         get() = prefs.getInt("classic_count", 0)
         set(v) = prefs.edit().putInt("classic_count", v).apply()
 
+    // ── Onboarding (FTUE) ───────────────────────────────────────────────────────
+
+    /** True once the first-time tutorial has been completed or skipped. */
+    var hasSeenOnboarding: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDED, false)
+        set(value) = prefs.edit().putBoolean(KEY_ONBOARDED, value).apply()
+
+    // ── Gems (soft currency) ────────────────────────────────────────────────────
+
+    var gems: Int
+        get() = prefs.getInt(KEY_GEMS, 0)
+        set(value) = prefs.edit().putInt(KEY_GEMS, value.coerceAtLeast(0)).apply()
+
+    /** Add [amount] gems (may be negative to spend); never drops below 0. */
+    fun addGems(amount: Int) { gems += amount }
+
+    // ── Ad-free window (bought with gems) ───────────────────────────────────────
+
+    /** Epoch millis until which interstitial ads are suppressed (0 = never bought). */
+    var adsFreeUntil: Long
+        get() = prefs.getLong(KEY_ADS_FREE_UNTIL, 0L)
+        set(value) = prefs.edit().putLong(KEY_ADS_FREE_UNTIL, value).apply()
+
+    /** True while a paid ad-free window is still active. */
+    fun isAdFree(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        nowMillis < adsFreeUntil
+
+    // ── Daily Challenge ─────────────────────────────────────────────────────────
+
+    /** Date key ("yyyyMMdd") of the last completed Daily Challenge, "" if none. */
+    var dailyCompletedDate: String
+        get() = prefs.getString(KEY_DAILY_DATE, "") ?: ""
+        private set(value) = prefs.edit().putString(KEY_DAILY_DATE, value).apply()
+
+    /** Stars earned on the last completed daily. */
+    var dailyStars: Int
+        get() = prefs.getInt(KEY_DAILY_STARS, 0)
+        private set(value) = prefs.edit().putInt(KEY_DAILY_STARS, value).apply()
+
+    /** Time (seconds) of the last completed daily. */
+    var dailyTimeSeconds: Int
+        get() = prefs.getInt(KEY_DAILY_TIME, 0)
+        private set(value) = prefs.edit().putInt(KEY_DAILY_TIME, value).apply()
+
+    /** True if the Daily Challenge for [dateKey] ("yyyyMMdd") is already done. */
+    fun isDailyDone(dateKey: String): Boolean = dailyCompletedDate == dateKey
+
+    /** Record a completed daily for [dateKey]. */
+    fun recordDaily(dateKey: String, stars: Int, seconds: Int) {
+        dailyCompletedDate = dateKey
+        dailyStars = stars
+        dailyTimeSeconds = seconds
+    }
+
     // ── Sound ─────────────────────────────────────────────────────────────────
 
     var isSoundMuted: Boolean
@@ -47,6 +101,18 @@ class UserPreferences(context: Context) {
         }
     }
 
+    // ── Stars (mastery) per adventure level ────────────────────────────────────
+
+    /** Best stars earned on [level], 0 if never cleared. */
+    fun getStars(level: Int): Int = prefs.getInt(KEY_STARS + level, 0)
+
+    /** Store [stars] for [level], keeping the best result. */
+    fun updateStars(level: Int, stars: Int) {
+        if (stars > getStars(level)) {
+            prefs.edit().putInt(KEY_STARS + level, stars).apply()
+        }
+    }
+
     // ── Achievements ──────────────────────────────────────────────────────────
 
     fun isAchievementUnlocked(id: String): Boolean =
@@ -68,7 +134,14 @@ class UserPreferences(context: Context) {
         private const val KEY_MUSIC_MUTED = "music_muted"
         private const val KEY_LAST_ADV_LEVEL = "last_adv_level"
         private const val KEY_BEST_TIME = "best_time_lvl_"
+        private const val KEY_STARS = "stars_lvl_"
         private const val KEY_ACH = "ach__"
+        private const val KEY_ONBOARDED = "onboarded"
+        private const val KEY_GEMS = "gems"
+        private const val KEY_ADS_FREE_UNTIL = "ads_free_until"
+        private const val KEY_DAILY_DATE = "daily_date"
+        private const val KEY_DAILY_STARS = "daily_stars"
+        private const val KEY_DAILY_TIME = "daily_time"
     }
 
 }

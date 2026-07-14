@@ -5,7 +5,7 @@
 >
 > **Status legend:** `[ ]` not started · `[~]` in progress · `[x]` shipped
 >
-> Last updated: 2026-07-08
+> Last updated: 2026-07-09
 
 ---
 
@@ -52,8 +52,8 @@ Sources in §7.
 - [ ] No economy — no gems, cards, shop, or sinks.
 - [ ] No game feel — `UserPreferences` exposes `isSoundMuted` / `isMusicMuted` but **no
   audio is ever played**; no haptics; win screen is a plain dialog.
-- [ ] No mastery signal — only best-time stored; `targetSeconds` / `maxTurns` exist per
-  level but aren't turned into stars.
+- [x] ~~No mastery signal~~ — **done (P0.2):** 1–3 stars per level from `targetSeconds` /
+  `maxTurns`, shown on the grid and win screen.
 - [ ] Monetization = interstitial on every "Next" (retention risk); no rewarded ads.
 - [ ] Achievements stale (say "20 levels", cap at lvl20) and thin.
 - [ ] No virality — no share, no leaderboard, no collection to show off.
@@ -65,24 +65,38 @@ Sources in §7.
 > Recommended order: **0 → 1 → 2 → 3 → 4**, with **Analytics (Phase 5.17) pulled forward**
 > to run alongside Phase 0 so every later change is measurable. Each phase ships independently.
 
-### Phase 0 — Foundations & game-feel quick wins
-- [ ] **0.1 Economy data layer.** Extend `data/UserPreferences.kt`: `gems`, `streakCount`,
-  `lastDailyPlayedDate`, `starsForLevel(n)`, owned-card map (`cardId -> count`),
-  daily-challenge state, `interstitialsSinceLastAd`. Keep logic in pure, unit-testable
-  helpers (mirror `MazeEngineTest`).
-- [ ] **0.2 Star ratings (mastery).** 1–3 stars per Adventure clear from existing
-  `targetSeconds` + `maxTurns` (3★ = beat both, 2★ = beat one, 1★ = solved). Show on the
-  level grid (`Screens.kt AdventureLevelCell`) and `WinDialog`.
-- [ ] **0.3 Game-feel / juice.** New `audio/SoundManager` (SoundPool SFX: move/turn/win/
-  wrong + light music) **wired to existing mute prefs**; haptics on turn/win/error;
-  confetti + animated star stamp on `WinDialog`. Fire from `GameViewModel.onMazeSolved()`
-  and the canvas `onTurn` / solve callbacks.
+### Phase 0 — Foundations & game-feel quick wins  ✅ shipped 2026-07-09
+- [x] **0.1 Data layer — stars.** Added star persistence to `data/UserPreferences.kt`
+  (`getStars` / `updateStars`, keep-best). *Deferred to their consuming phases to avoid
+  dead code:* `gems` (P3), `streakCount` / `lastDailyPlayedDate` (P2), owned-card map (P3),
+  `interstitialsSinceLastAd` (P3).
+- [x] **0.2 Star ratings (mastery).** New pure `data/StarRating.kt` (3★ = beat time &
+  turns, 2★ = one, 1★ = solved) with unit tests. Computed + persisted in
+  `GameViewModel.onMazeSolved()` (`lastStars` StateFlow); shown as an animated pop in
+  `WinDialog` and as a compact ★★★ row on each `AdventureLevelCell`.
+- [x] **0.3 Game-feel / juice.** New `feedback/GameFeedback.kt` — haptics on turn, and a
+  win chime (system `ToneGenerator`, **asset-free**, gated by the existing sound-mute
+  pref) + success vibration; wired via `GameViewModel` (`incrementTurnCount`,
+  `onMazeSolved`). New `Confetti.kt` one-shot burst over `GameScreen` on win. Added
+  `VIBRATE` permission. *Deferred:* looping background music (needs a bundled audio
+  asset) — `isMusicMuted` stays unused until then.
 
-### Phase 1 — First-time experience (D1 ceiling)
-- [ ] **1.1 Interactive onboarding.** Level 1 becomes a guided FTUE: tiny maze, teach
-  drag-to-trace in one gesture, guaranteed early win, then **starter gems + first card
-  pull**. Skippable / never-again via a `UserPreferences` flag. New composable in
-  `Screens.kt`; entry from `MainActivity` nav before the first Adventure level.
+### Phase 1 — First-time experience (D1 ceiling)  🚧 in progress
+- [~] **1.1 Interactive onboarding.** A guided FTUE tutorial that runs **once, right
+  after Splash and before Home** (the Adventure/Classic menu) — not as Adventure level 1.
+  Tiny fixed square maze, coaching text teaches drag-to-trace, guaranteed early win, then
+  **starter gems** (💎10) awarded and shown in a reward panel. Skippable (marks
+  never-again, no reward). Gated by `UserPreferences.hasSeenOnboarding`. New
+  `Onboarding.kt` composable + `onboarding` nav route in `MainActivity`.
+  *Gems economy pulled forward here:* `UserPreferences.gems` + `GameViewModel.gems`
+  StateFlow + a 💎 counter on the Home bar and in-game top bar. **First card pull deferred
+  to Phase 3** (no card model yet).
+- [x] **Gem earning + first sink (early slices of P3.1 / P3.4).** Classic solve now pays
+  **💎+1** (`CLASSIC_REWARD_GEMS`), shown in the win dialog. First gem **sink**: spend
+  **💎50** in Settings to turn off interstitial ads for **24h** (`AD_FREE_COST` /
+  `AD_FREE_DURATION_HOURS`, stored as `UserPreferences.adsFreeUntil`; the win-flow
+  interstitial is skipped while active, and the window can be extended). Full card economy
+  and rewarded-ad gem sources still Phase 3.
 
 ### Phase 2 — Daily loop + return hooks (D30 lever + viral surface)
 - [ ] **2.1 Daily Challenge.** One deterministic maze per date — reuse
@@ -186,3 +200,15 @@ screens for Onboarding / DailyChallenge / Collection / Shop.
 
 - 2026-07-08 — Initial roadmap created from engagement research + owner economy vision
   (gems from Classic, Pokémon-style collectible cards from Adventure; growth/virality focus).
+- 2026-07-09 — **Phase 0 shipped:** star ratings (persist + compute + grid/win display,
+  unit-tested), game-feel juice (turn haptics, win chime + vibration, confetti). Gems/cards/
+  streak data-layer fields deferred to their consuming phases; background music deferred
+  (needs an audio asset).
+- 2026-07-09 — **Phase 1.1 in progress:** onboarding tutorial runs once after Splash,
+  before Home; teaches drag-to-trace on a tiny fixed maze, grants 💎10 starter gems.
+  Gems economy (persist + VM StateFlow + Home/in-game 💎 counter) pulled forward. First
+  card pull still deferred to Phase 3.
+- 2026-07-09 — **Gem earning + first sink:** Classic solve pays 💎+1; new gem sink in
+  Settings spends 💎50 to disable interstitials for 24h (extendable), gating the win-flow
+  ad. Fixed the polar/circle maze player-dot detaching from the traced path (trail tip now
+  tracks the dot; dot re-syncs on finger-up).

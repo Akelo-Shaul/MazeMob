@@ -73,7 +73,9 @@ fun GreetingPreview() {
 
 private object Routes {
     const val SPLASH = "splash"
+    const val ONBOARDING = "onboarding"
     const val HOME = "home"
+    const val DAILY = "daily"
     const val CLASSIC = "classic"
     const val ADVENTURE_SELECT = "adventure_select"
     const val ACHIEVEMENTS = "achievements"
@@ -95,10 +97,24 @@ fun MazeApp(interstitialAdManager: InterstitialAdManager) {
         // ── Splash ────────────────────────────────────────────────────────────
         composable(Routes.SPLASH) {
             SplashScreen( onFinished = {
-                navController.navigate(Routes.HOME) {
+                // First launch → run the tutorial; afterwards go straight Home.
+                val next = if (vm.prefs.hasSeenOnboarding) Routes.HOME else Routes.ONBOARDING
+                navController.navigate(next) {
                     popUpTo(Routes.SPLASH) { inclusive = true}
                 }
             })
+        }
+
+        // ── Onboarding (first-time tutorial) ───────────────────────────────────
+        composable(Routes.ONBOARDING) {
+            OnboardingScreen(
+                onDone = {
+                    navController.navigate(Routes.HOME) {
+                        popUpTo(Routes.ONBOARDING) { inclusive = true }
+                    }
+                },
+                vm = vm
+            )
         }
 
         // ── Home ──────────────────────────────────────────────────────────────
@@ -106,7 +122,16 @@ fun MazeApp(interstitialAdManager: InterstitialAdManager) {
             HomeScreen(
                 onClassic = { navController.navigate(Routes.CLASSIC_GAME) },
                 onAdventure = { navController.navigate(Routes.ADVENTURE_SELECT) },
+                onDaily = { navController.navigate(Routes.DAILY) },
                 onAchievements = { navController.navigate(Routes.ACHIEVEMENTS) },
+                vm = vm
+            )
+        }
+
+        // ── Daily Challenge ────────────────────────────────────────────────────
+        composable(Routes.DAILY) {
+            DailyChallengeScreen(
+                onHome = { navController.popBackStack(Routes.HOME, inclusive = false) },
                 vm = vm
             )
         }
@@ -143,6 +168,7 @@ fun MazeApp(interstitialAdManager: InterstitialAdManager) {
                     }
                 },
                 onHome = { navController.popBackStack(Routes.HOME, inclusive = false) },
+                onBack = { navController.popBackStack() },
                 adManager = interstitialAdManager,
                 vm     = vm
             )
@@ -173,6 +199,7 @@ fun MazeApp(interstitialAdManager: InterstitialAdManager) {
                     }
                 },
                 onHome = { navController.popBackStack(Routes.HOME, inclusive = false) },
+                onBack = { navController.popBackStack() },
                 adManager = interstitialAdManager,
                 vm     = vm
             )
