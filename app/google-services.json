@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "963963696915",
+    "project_id": "mazemob-game",
+    "storage_bucket": "mazemob-game.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:963963696915:android:e1297c0e2b82cf35aa0ce6",
+        "android_client_info": {
+          "package_name": "com.shaulakelo.mazemob"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA0LLrEYKZbY6DNmYH7jxaTyNDoXp6t52g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

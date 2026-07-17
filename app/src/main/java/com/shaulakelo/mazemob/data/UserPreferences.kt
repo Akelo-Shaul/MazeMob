@@ -37,6 +37,22 @@ class UserPreferences(context: Context) {
     fun isAdFree(nowMillis: Long = System.currentTimeMillis()): Boolean =
         nowMillis < adsFreeUntil
 
+    // ── Leaderboard identity ────────────────────────────────────────────────────
+
+    /**
+     * Public nickname shown on the leaderboards. Auto-assigned on first read
+     * (e.g. "user2343") so submitting never needs a prompt; editable in Settings.
+     * This value is publicly visible to every player.
+     */
+    var nickname: String
+        get() {
+            prefs.getString(KEY_NICKNAME, null)?.let { return it }
+            val generated = "user${(1000..9999).random()}"
+            nickname = generated
+            return generated
+        }
+        set(value) = prefs.edit().putString(KEY_NICKNAME, value.trim()).apply()
+
     // ── Daily Challenge ─────────────────────────────────────────────────────────
 
     /** Date key ("yyyyMMdd") of the last completed Daily Challenge, "" if none. */
@@ -101,6 +117,20 @@ class UserPreferences(context: Context) {
         }
     }
 
+    // ── Best turns per adventure level (fewest wins) ───────────────────────────
+
+    fun getBestTurns(level: Int): Int? {
+        val v = prefs.getInt(KEY_BEST_TURNS + level, -1)
+        return if (v == -1) null else v
+    }
+
+    fun updateBestTurns(level: Int, turns: Int) {
+        val current = getBestTurns(level)
+        if (current == null || turns < current) {
+            prefs.edit().putInt(KEY_BEST_TURNS + level, turns).apply()
+        }
+    }
+
     // ── Stars (mastery) per adventure level ────────────────────────────────────
 
     /** Best stars earned on [level], 0 if never cleared. */
@@ -134,6 +164,8 @@ class UserPreferences(context: Context) {
         private const val KEY_MUSIC_MUTED = "music_muted"
         private const val KEY_LAST_ADV_LEVEL = "last_adv_level"
         private const val KEY_BEST_TIME = "best_time_lvl_"
+        private const val KEY_BEST_TURNS = "best_turns_lvl_"
+        private const val KEY_NICKNAME = "nickname"
         private const val KEY_STARS = "stars_lvl_"
         private const val KEY_ACH = "ach__"
         private const val KEY_ONBOARDED = "onboarded"

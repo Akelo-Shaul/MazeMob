@@ -37,7 +37,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -141,6 +144,7 @@ fun HomeScreen(
     onClassic: () -> Unit,
     onAdventure: () -> Unit,
     onDaily: () -> Unit,
+    onLeaderboard: () -> Unit,
     onAchievements: () -> Unit,
     vm: GameViewModel = viewModel()
 ) {
@@ -225,6 +229,15 @@ fun HomeScreen(
                 subtitle = if (dailyDone) "Done today — come back tomorrow" else "New maze every day",
                 color = Green,
                 onClick = onDaily,
+                outlined = true
+            )
+            Spacer(Modifier.height(16.dp))
+            // Leaderboard
+            HomeButton(
+                label = "🏅  Leaderboard",
+                subtitle = "Adventure ranks worldwide",
+                color = Purple,
+                onClick = onLeaderboard,
                 outlined = true
             )
         }
@@ -939,6 +952,8 @@ private fun SettingsDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                NicknameRow(vm = vm)
+
                 AdFreeRow(
                     gems = gems,
                     adsFreeUntil = adsFreeUntil,
@@ -963,6 +978,45 @@ private fun SettingsDialog(
             }
         }
     )
+}
+
+/** Settings row: edit the public leaderboard nickname. */
+@Composable
+private fun NicknameRow(vm: GameViewModel) {
+    val current by vm.nickname.collectAsStateWithLifecycle()
+    var draft by remember(current) { mutableStateOf(current) }
+    val changed = draft.trim() != current && draft.isNotBlank()
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("🏅  Leaderboard name", color = Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(
+            "Shown publicly to all players.",
+            color = Color.White.copy(alpha = 0.7f),
+            fontSize = 12.sp
+        )
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { if (it.length <= 16) draft = it },
+            singleLine = true,
+            textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = Blue,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
+                cursorColor = Blue
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (changed) {
+            TextButton(
+                onClick = { vm.setNickname(draft) },
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                Text("Save name", color = Blue, fontSize = 14.sp)
+            }
+        }
+    }
 }
 
 /** Settings row: buy an ad-free window with gems, or show time remaining. */

@@ -1,22 +1,17 @@
 package com.shaulakelo.mazemob
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,13 +39,15 @@ private val DcCream = Color(0xFFF5F5F0)
 private val DcNavy  = Color(0xFF1A1A2E)
 private val DcBlue  = Color(0xFF2196F3)
 private val DcGold  = Color(0xFFFFC107)
-private val DcGreen = Color(0xFF4CAF50)
 
 /**
  * Phase 2.1 — Daily Challenge. One deterministic maze per date (same for everyone,
  * seeded by yyyyMMdd, shape rotates by day). A single scored attempt: the first
- * completion of the day locks in stars + time and awards gems. Coming back the same
- * day shows that result instead of a fresh maze.
+ * completion of the day locks in stars + time and awards gems.
+ *
+ * Once the daily is done — whether just now or on an earlier visit today — this
+ * screen shows today's public leaderboard, with the player's own row highlighted
+ * (that row is their result readout, so there's no separate result dialog).
  */
 @Composable
 fun DailyChallengeScreen(
@@ -61,20 +58,24 @@ fun DailyChallengeScreen(
     val isGenerating by vm.isGenerating.collectAsStateWithLifecycle()
     val solved by vm.solved.collectAsStateWithLifecycle()
     val elapsed by vm.elapsedSeconds.collectAsStateWithLifecycle()
-    val lastStars by vm.lastStars.collectAsStateWithLifecycle()
     val gems by vm.gems.collectAsStateWithLifecycle()
+    val dailyBoard by vm.dailyBoard.collectAsStateWithLifecycle()
+    val myUid by vm.myUid.collectAsStateWithLifecycle()
 
     // Whether today's daily was already done before we arrived — snapshot once so a
-    // fresh win in this session still shows the result card rather than reloading.
+    // fresh win in this session still shows the board rather than reloading a maze.
     val alreadyDone = remember { vm.isDailyDoneToday() }
 
-    // Only load a playable maze if it isn't already scored today.
-    LaunchedEffect(Unit) { if (!alreadyDone) vm.loadDailyMaze() }
+    // Already done → straight to today's board. Otherwise play; the board is loaded
+    // by the ViewModel right after the score is submitted, so our row is present.
+    LaunchedEffect(Unit) {
+        if (alreadyDone) vm.refreshDailyBoard() else vm.loadDailyMaze()
+    }
 
     // Require two back presses to leave (no UI).
     DoubleBackHandler(onExit = { vm.resetSolvedFlag(); onHome() })
 
-    val showResult = alreadyDone || solved
+    val showBoard = alreadyDone || solved
 
     Column(
         modifier = Modifier
@@ -105,7 +106,7 @@ fun DailyChallengeScreen(
                 Text("💎", fontSize = 14.sp)
                 Spacer(Modifier.width(4.dp))
                 Text(gems.toString(), color = DcGold, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                if (!showResult) {
+                if (!showBoard) {
                     Spacer(Modifier.width(12.dp))
                     Text(
                         formatDaily(elapsed),
@@ -117,18 +118,13 @@ fun DailyChallengeScreen(
             }
         }
 
-        // ── Body ────────────────────────────────────────────────────────────
+        // ── Body: the maze while playing, today's ranks once done ───────────
         Box(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            if (showResult) {
-                DailyResultCard(
-                    stars = if (solved) lastStars else vm.prefs.dailyStars,
-                    timeSeconds = if (solved) elapsed else vm.prefs.dailyTimeSeconds,
-                    earnedGems = if (solved && !alreadyDone) GameViewModel.DAILY_REWARD_GEMS else 0,
-                    onHome = { vm.resetSolvedFlag(); onHome() }
-                )
+            if (showBoard) {
+                DailyLeaderboardList(state = dailyBoard, myUid = myUid)
             } else {
                 val currentMaze = maze
                 if (isGenerating || currentMaze == null) {
@@ -156,71 +152,6 @@ fun DailyChallengeScreen(
 
     if (solved) {
         ConfettiOverlay(modifier = Modifier.fillMaxSize())
-    }
-}
-
-@Composable
-private fun DailyResultCard(
-    stars: Int,
-    timeSeconds: Int,
-    earnedGems: Int,
-    onHome: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .padding(24.dp)
-            .background(DcNavy, RoundedCornerShape(24.dp))
-            .padding(horizontal = 28.dp, vertical = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text("📅", fontSize = 48.sp)
-        Text(
-            "Today's Daily",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Black
-        )
-        // Stars
-        Row(horizontalArrangement = Arrangement.Center) {
-            for (i in 0 until 3) {
-                Text(
-                    "★",
-                    fontSize = 36.sp,
-                    color = if (i < stars) DcGold else Color.White.copy(alpha = 0.18f),
-                    modifier = Modifier.padding(horizontal = 3.dp)
-                )
-            }
-        }
-        Text(
-            "Time  ${formatDaily(timeSeconds)}",
-            color = Color.White.copy(alpha = 0.85f),
-            fontSize = 15.sp,
-            fontFamily = FontFamily.Monospace
-        )
-        if (earnedGems > 0) {
-            Text(
-                "💎 +$earnedGems Gems",
-                color = DcGold,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        Text(
-            "Come back tomorrow for a new maze.",
-            color = Color.White.copy(alpha = 0.6f),
-            fontSize = 13.sp,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(4.dp))
-        Button(
-            onClick = onHome,
-            modifier = Modifier.width(200.dp).height(50.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = DcGreen)
-        ) {
-            Text("Home", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        }
     }
 }
 
