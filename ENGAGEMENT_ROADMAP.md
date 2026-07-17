@@ -5,7 +5,7 @@
 >
 > **Status legend:** `[ ]` not started · `[~]` in progress · `[x]` shipped
 >
-> Last updated: 2026-07-09
+> Last updated: 2026-07-15
 
 ---
 
@@ -47,16 +47,23 @@ Sources in §7.
 
 ## 3. Current-state gaps
 
-- [ ] No daily challenge / streak / return hook (push).
-- [ ] No FTUE — level 1 is a normal maze; no guided teach or early reward.
-- [ ] No economy — no gems, cards, shop, or sinks.
-- [ ] No game feel — `UserPreferences` exposes `isSoundMuted` / `isMusicMuted` but **no
-  audio is ever played**; no haptics; win screen is a plain dialog.
+- [~] ~~No daily challenge~~ — **done (P2.1)**. Still missing: **streaks (2.2)** and
+  **push return hooks (2.3)**.
+- [x] ~~No FTUE~~ — **done (P1.1):** guided tutorial before Home, guaranteed win, 💎10.
+- [~] ~~No economy~~ — **partially:** gems earn (Classic 💎+1, daily 💎5, FTUE 💎10) +
+  first sink (💎50 → 24h ad-free). Still missing: **cards (3.2)**, shop, rewarded-ad
+  sources (3.3).
+- [x] ~~No game feel~~ — **done (P0.3):** turn haptics, win chime, confetti.
+  *Caveat:* `isMusicMuted` still unused (needs a bundled audio asset).
 - [x] ~~No mastery signal~~ — **done (P0.2):** 1–3 stars per level from `targetSeconds` /
   `maxTurns`, shown on the grid and win screen.
-- [ ] Monetization = interstitial on every "Next" (retention risk); no rewarded ads.
+- [ ] Monetization = **interstitial on every "Next"** (retention risk — still unfixed, see
+  3.4); no rewarded ads (3.3).
 - [ ] Achievements stale (say "20 levels", cap at lvl20) and thin.
-- [ ] No virality — no share, no leaderboard, no collection to show off.
+- [~] ~~No virality~~ — **partially:** public Daily + Adventure **leaderboards (4.3)** now
+  exist. Still missing: **share (4.1 / 4.2)**, cards to show off, friends compare.
+- [ ] **No analytics at all** (5.17) — nothing built so far is measurable; deliberately
+  deferred until the leaderboard is tested.
 
 ---
 
@@ -81,8 +88,8 @@ Sources in §7.
   `VIBRATE` permission. *Deferred:* looping background music (needs a bundled audio
   asset) — `isMusicMuted` stays unused until then.
 
-### Phase 1 — First-time experience (D1 ceiling)  🚧 in progress
-- [~] **1.1 Interactive onboarding.** A guided FTUE tutorial that runs **once, right
+### Phase 1 — First-time experience (D1 ceiling)  ✅ built (⏳ not device-verified)
+- [x] **1.1 Interactive onboarding.** A guided FTUE tutorial that runs **once, right
   after Splash and before Home** (the Adventure/Classic menu) — not as Adventure level 1.
   Tiny fixed square maze, coaching text teaches drag-to-trace, guaranteed early win, then
   **starter gems** (💎10) awarded and shown in a reward panel. Skippable (marks
@@ -99,9 +106,16 @@ Sources in §7.
   and rewarded-ad gem sources still Phase 3.
 
 ### Phase 2 — Daily loop + return hooks (D30 lever + viral surface)
-- [ ] **2.1 Daily Challenge.** One deterministic maze per date — reuse
-  `MazeGenerator.generate(seed = yyyymmdd)` (already deterministic), rotate shape by day.
-  Single scored attempt (time + turns → stars). New nav route + Home entry.
+- [x] **2.1 Daily Challenge.** ✅ One deterministic maze per date via
+  `MazeGenerator.generate(seed = yyyyMMdd)`; shape rotates by day (square/circle/diamond).
+  **Single scored attempt** — the first completion of the day locks in stars (`StarRating`
+  with daily thresholds `DAILY_TARGET_SECONDS` 120 / `DAILY_MAX_TURNS` 45) + time and pays
+  **💎5** (`DAILY_REWARD_GEMS`); re-entering the same day shows the result, not a new maze.
+  New `DailyChallenge.kt` (reuses the maze canvases), `daily` nav route, Home entry showing
+  done/not-done. Persisted as `dailyCompletedDate` / `dailyStars` / `dailyTimeSeconds`.
+  *Targets are hidden during play (stars revealed at the end) — deliberate "mystery".*
+  *The old post-completion result card was **removed** in favour of the daily leaderboard
+  (see 4.3), whose highlighted own-row is the result readout.*
 - [ ] **2.2 Streaks w/ loss aversion.** Consecutive daily days; flame counter; milestone
   rewards (gems + **guaranteed rare card** at 7 / 30). Store in prefs.
 - [ ] **2.3 Return hooks (push).** Local notifications via WorkManager: "streak about to
@@ -129,18 +143,70 @@ Sources in §7.
   streak, path thumbnail/emoji, + Play Store link. One-tap Android share sheet.
 - [ ] **4.2 Shareable card pulls & collection.** "I pulled a ⭐Legendary!" share card and
   "collection X% complete" flex.
-- [ ] **4.3 Daily-challenge leaderboard + friends compare.** Low-effort path = **Google
-  Play Games Services** leaderboards (no custom backend).
+- [x] **4.3 Public leaderboards.** ✅ **Decision: Firebase (Firestore + anonymous auth)
+  instead of the Play Games Services path originally sketched here** — PGS would have meant
+  Play Console config + Google's own off-brand UI, whereas Firestore gives full control of
+  an on-brand in-app board and reuses infrastructure we'd want for Analytics (5.17) anyway.
+  Two boards, both world-readable:
+  - **Daily** — `dailyScores/{yyyyMMdd}/entries/{uid}`, ranked by fastest time (single-field
+    sort, no index needed). **Lives inside the Daily Challenge screen**, shown once the day's
+    maze is done (fresh win or a later visit); the player's own highlighted row *is* their
+    result readout — this replaced the old result card.
+  - **Adventure** — `adventureScores/{uid}`, ranked by levels completed → total stars →
+    fastest total time. Reached from the Home **Leaderboard** entry. *Needs a 3-field
+    composite index (see `FIREBASE_SETUP.md`).*
+  - **Identity:** anonymous auth uid (stable per install, no login; **lost on uninstall**).
+    Nickname auto-assigned `userNNNN`, editable in Settings, **publicly visible**.
+  - New `leaderboard/` package (`LeaderboardRepository`, models), `Leaderboard.kt`.
+    Repository is lazy + every call wrapped, so unconfigured/offline Firebase degrades to an
+    error row and never breaks gameplay. Added `INTERNET` / `ACCESS_NETWORK_STATE`.
+  - Supporting: per-level **best turns** now tracked (`getBestTurns` / `updateBestTurns`) to
+    feed the Adventure turn total.
+  - ⏳ **Not yet verified on a device** — leaderboard testing is the next action.
+- [ ] **4.3b Anti-cheat / server-side validation.** *(New — known gap.)* Scores are
+  **client-submitted**: the security rules enforce "only your own row, well-formed values"
+  but **cannot prove a submitted time is genuine**. A modified client can post a fake score.
+  Real validation needs **Cloud Functions** (Blaze/paid). Acceptable at launch; revisit if
+  the boards get griefed. Cheap interim mitigations: sanity-clamp implausible times in the
+  rules, and a way to report/remove a row.
+- [ ] **4.3c Leaderboard polish.** *(New — deferred from 4.3.)* Friends compare; all-time /
+  weekly boards; pagination beyond the top 50 (`PAGE_SIZE`); "your rank" when outside the
+  top 50; nickname profanity filtering (names are public and currently unmoderated).
 - [ ] **4.4** *(Later)* referral rewards (gems for invites); card gifting / trading.
 
 ### Phase 5 — Difficulty & retention polish (flow) + measurement
 - [ ] **5.16 Adaptive help.** After N failures on a level, offer a hint (rewarded ad or
   gems) to keep challenge ≈ skill (flow) and prevent rage-quit churn.
-- [ ] **5.17 Analytics (pull forward).** Firebase Analytics: FTUE completion, D1/D7/D30,
-  per-level attempts & quit points, solve times, daily participation, ad views, gem/card
-  economy flow. Find difficulty spikes; A/B where possible.
+- [ ] **5.17 Analytics + AdMob↔Firebase link (pull forward).** *(Expanded after the
+  monetization discussion; **explicitly deferred — leaderboard testing comes first**.)*
+  Firebase Analytics: FTUE completion, D1/D7/D30, per-level attempts & quit points, solve
+  times, daily participation, ad views, gem economy flow. Find difficulty spikes; A/B where
+  possible. Work needed:
+  - Add the **`firebase-analytics` dependency** (not present — the project currently pulls
+    only Firestore + Auth) and a thin `analytics/` wrapper.
+  - **Instrument custom events** — nothing about *our game* is automatic: FTUE complete,
+    level solve/quit, daily play, gem earn/spend, **ad-free purchase**, ad view.
+  - **Console-side (owner, not code): link AdMob ↔ Firebase** (AdMob → Settings → Linked
+    services). This is what yields `ad_impression` **impression-level revenue** and AdMob
+    **user metrics** (ARPU / ARPDAU / retention cohorts / LTV).
+  - ⚠️ **Prerequisite: Google Analytics must be enabled on the Firebase project.** It was
+    skipped during leaderboard setup (it isn't needed for Firestore) — check Firebase →
+    Project settings → **Integrations**, and enable it before expecting any reporting.
+  - **Known limits (set expectations):** reporting is **aggregate + pseudonymous** — the
+    console never shows "user X did Y"; per-user analysis needs **BigQuery export** (free
+    tier is ample here) keyed on `user_pseudo_id`. Geography is **country-level**. The
+    existing **UMP consent** flow means EEA users who decline yield limited/no data.
+  - **Specifically measure:** whether the **💎50 ad-free sink** (which deliberately removes
+    ad revenue) cannibalizes earnings or pays for itself in retention; and whether capping
+    interstitials (3.4) nets out ahead.
 - [ ] **5.18 Refresh achievements.** Scale to 50 levels + add gem/card/streak/daily/share
   achievements in `data/Achievements.kt`.
+- [ ] **5.19 Housekeeping / known issues.** *(New — small gaps noticed while building.)*
+  - The `GameViewModel` timer keeps running after leaving a game via Home/back (only
+    `generateMaze` stops it). Harmless today, but it should stop on exit.
+  - `isMusicMuted` is still wired to nothing (background music needs a bundled asset).
+  - `SettingsDialog` has a pre-existing "condition is always true" warning
+    (`showPrivacyChoices && activity != null`).
 
 ---
 
@@ -154,13 +220,22 @@ Sources in §7.
 - `data/UserPreferences.kt` — extend for new persistent state (migrate to DataStore only if
   it grows).
 - `ads/InterstitialAdManager.kt` — add spacing/cap; add sibling `RewardedAdManager`.
+  *(The ad-free window is currently gated at the call site in `GameScreen`, not inside the
+  manager.)*
 - `Screens.kt` / `MainActivity.kt` — new routes/screens (Onboarding, Daily, Collection,
   Shop), HUD gem counter, WinDialog stars/confetti/card-reward/share.
 - Sound/music mute prefs exist but are unused → new `SoundManager` wires them up.
 
-**New modules to add:** `audio/SoundManager`, `ads/RewardedAdManager`, `data/Cards.kt` +
-`CardRepository`, `notifications/` (WorkManager), `analytics/` (Firebase), and Compose
-screens for Onboarding / DailyChallenge / Collection / Shop.
+**Already built (reuse these):** `Onboarding.kt` (FTUE), `DailyChallenge.kt` (daily +
+embedded daily board), `Leaderboard.kt` + `leaderboard/` (`LeaderboardRepository`, models),
+`data/StarRating.kt`, `feedback/GameFeedback.kt`, `Confetti.kt`, `DragMath.kt`,
+`MazeMarkers.kt`, `DoubleBackHandler.kt` (two-press back gate, no UI).
+**Firebase is wired** (Firestore + anonymous auth, `google-services.json` committed) — see
+**`FIREBASE_SETUP.md`** for console setup, security rules and the Adventure composite index.
+
+**New modules still to add:** `audio/SoundManager`, `ads/RewardedAdManager`, `data/Cards.kt` +
+`CardRepository`, `notifications/` (WorkManager), `analytics/` (Firebase Analytics — the
+dependency isn't added yet), and Compose screens for Collection / Shop.
 
 ---
 
@@ -175,6 +250,29 @@ screens for Onboarding / DailyChallenge / Collection / Shop.
   scheduled; rewarded-ad hint path; share sheet produces valid image; interstitials spaced.
 - **Analytics smoke-check:** FTUE-complete, level-solve, daily-play, ad-view, and gem/card
   events fire in Firebase DebugView.
+
+### 6a. Leaderboard test plan  ⬅ **next action** (nothing below is verified yet)
+
+Prereqs in `FIREBASE_SETUP.md`: rules **published**, **Anonymous Auth enabled**,
+`app/google-services.json` in place (done — build is green).
+
+1. **Daily submit → board.** Play today's daily to completion → the result card is gone;
+   today's board appears with **your own row highlighted green** (name / time / turns / ★).
+   Confirm the row is present immediately (submit is sequenced before the refresh).
+2. **Re-entry.** Home → Daily again → board shows straight away, no new maze, no re-score,
+   gems unchanged (single scored attempt).
+3. **Firestore console.** `dailyScores/{today}/entries/{uid}` exists with the right fields.
+4. **Adventure board.** Complete an Adventure level → Home → Leaderboard. **Expect an error
+   first run** → check **Logcat for the composite-index URL**, click it, wait for the index
+   to build, retry → ranks appear.
+5. **Nickname.** Settings → change name → Save → reopen a board; the new name shows on your
+   existing rows (`updateNickname` patches both).
+6. **Degrade safely.** Airplane mode → boards show the error state, **gameplay unaffected**
+   (no crash) — the whole point of the lazy/wrapped repository.
+7. **Multi-user.** A second device/emulator (fresh install = new anon uid) should appear as a
+   separate row and rank correctly against the first.
+8. **Auth check.** If submits silently fail, the usual cause is **Anonymous Auth not
+   enabled**.
 
 ---
 
@@ -212,3 +310,23 @@ screens for Onboarding / DailyChallenge / Collection / Shop.
   Settings spends 💎50 to disable interstitials for 24h (extendable), gating the win-flow
   ad. Fixed the polar/circle maze player-dot detaching from the traced path (trail tip now
   tracks the dot; dot re-syncs on finger-up).
+- 2026-07-09 — **Phase 2.1 shipped:** Daily Challenge — deterministic maze per date, shape
+  rotates by day, single scored attempt (stars + time), 💎5 first completion of the day.
+- 2026-07-14 — **UX:** two back presses now required to exit a game (`DoubleBackHandler`,
+  functional only — no toast/dialog by request). Applied to Classic, Adventure and Daily.
+- 2026-07-15 — **Phase 4.3 shipped — Firebase leaderboards.** *Decision: Firestore +
+  anonymous auth over the Play Games path originally planned* (on-brand in-app UI, full
+  control, reuses infra needed for 5.17). Daily board **moved inside the Daily Challenge
+  screen** and the post-completion **result card was deleted** — the highlighted own-row is
+  now the result readout; the Leaderboard screen is **Adventure-only** (daily tab removed).
+  Nicknames auto-assigned `userNNNN`, editable in Settings, publicly visible. Added
+  per-level best-turns tracking, `INTERNET` permission, and `FIREBASE_SETUP.md`. Enlarged
+  the circle/diamond tracing dot ~20%. **Build green with `google-services.json` (committed
+  — public repo; rules are the security boundary). Not yet device-verified → see §6a.**
+- 2026-07-15 — **Deferred by decision:** Analytics/AdMob linking (5.17) **not** started —
+  leaderboard testing takes priority. Discussion captured in 5.17: AdMob↔Firebase linking
+  yields ad revenue + country data but **no game-action data without custom events**, and
+  **Google Analytics must be enabled on the Firebase project** (it was skipped at setup).
+  New backlog items recorded: **4.3b** anti-cheat/server validation (scores are
+  client-submitted and spoofable), **4.3c** leaderboard polish (friends, weekly/all-time,
+  pagination, profanity filter), **5.19** housekeeping (VM timer keeps running after exit).
