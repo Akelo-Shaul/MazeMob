@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -177,14 +178,23 @@ fun HomeScreen(
                 .padding(16.dp)
         )
 
-        // Settings button top-right
-        IconButton(
-            onClick = { showSettings = true },
+        // Leaderboard + Settings, top-right
+        Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(16.dp)
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
+            IconButton(onClick = onLeaderboard) {
+                Icon(
+                    Icons.Default.Leaderboard,
+                    contentDescription = "Leaderboard",
+                    tint = Color.White
+                )
+            }
+            IconButton(onClick = { showSettings = true }) {
+                Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
+            }
         }
 
         Column(
@@ -229,15 +239,6 @@ fun HomeScreen(
                 subtitle = if (dailyDone) "Done today — come back tomorrow" else "New maze every day",
                 color = Green,
                 onClick = onDaily,
-                outlined = true
-            )
-            Spacer(Modifier.height(16.dp))
-            // Leaderboard
-            HomeButton(
-                label = "🏅  Leaderboard",
-                subtitle = "Adventure ranks worldwide",
-                color = Purple,
-                onClick = onLeaderboard,
                 outlined = true
             )
         }
