@@ -301,11 +301,13 @@ fun PolarMazeCanvas(
             }
 
             // ── Player dot ────────────────────────────────────────────────────
-            drawCircle(ColorPlayer.copy(alpha = 0.25f), radius = rh * 0.30f, center = playerPos)
-            drawCircle(ColorPlayer, radius = rh * 0.20f, center = playerPos)
+            // Slightly larger than the square maze's dot for easier tracing on
+            // the tighter concentric rings.
+            drawCircle(ColorPlayer.copy(alpha = 0.25f), radius = rh * 0.36f, center = playerPos)
+            drawCircle(ColorPlayer, radius = rh * 0.24f, center = playerPos)
             drawCircle(
-                Color.White.copy(alpha = 0.45f), radius = rh * 0.08f,
-                center = Offset(playerPos.x - rh * 0.05f, playerPos.y - rh * 0.05f)
+                Color.White.copy(alpha = 0.45f), radius = rh * 0.10f,
+                center = Offset(playerPos.x - rh * 0.06f, playerPos.y - rh * 0.06f)
             )
         }
     }
