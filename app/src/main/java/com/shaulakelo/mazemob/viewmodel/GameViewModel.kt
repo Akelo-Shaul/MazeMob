@@ -13,6 +13,10 @@ import com.shaulakelo.mazemob.data.StarRating
 import com.shaulakelo.mazemob.data.UserPreferences
 import com.shaulakelo.mazemob.engine.MazeGenerator
 import com.shaulakelo.mazemob.feedback.GameFeedback
+import com.shaulakelo.mazemob.leaderboard.AdventureEntry
+import com.shaulakelo.mazemob.leaderboard.DailyEntry
+import com.shaulakelo.mazemob.leaderboard.LeaderboardRepository
+import com.shaulakelo.mazemob.leaderboard.LeaderboardState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -25,6 +29,10 @@ import java.util.Calendar
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
     val prefs = UserPreferences(application)
+
+    // Lazy so a missing/!configured Firebase never throws at ViewModel construction;
+    // every call site additionally wraps failures (see runCatching below).
+    private val leaderboard by lazy { LeaderboardRepository() }
 
     // Tactile + audible "juice" for turns and wins.
     private val feedback = GameFeedback(application).apply {
@@ -72,6 +80,88 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun addGems(amount: Int) {
         prefs.addGems(amount)
         _gems.value = prefs.gems
+    }
+
+    // ── Leaderboards ────────────────────────────────────────────────────────────
+
+    private val _nickname = MutableStateFlow(prefs.nickname)
+    val nickname: StateFlow<String> = _nickname.asStateFlow()
+
+    private val _dailyBoard = MutableStateFlow<LeaderboardState<DailyEntry>>(LeaderboardState.Loading)
+    val dailyBoard: StateFlow<LeaderboardState<DailyEntry>> = _dailyBoard.asStateFlow()
+
+    private val _adventureBoard =
+        MutableStateFlow<LeaderboardState<AdventureEntry>>(LeaderboardState.Loading)
+    val adventureBoard: StateFlow<LeaderboardState<AdventureEntry>> = _adventureBoard.asStateFlow()
+
+    /** This player's uid, used to highlight their own row. */
+    private val _myUid = MutableStateFlow("")
+    val myUid: StateFlow<String> = _myUid.asStateFlow()
+
+    /** Rename on the public boards; blank names are ignored. */
+    fun setNickname(name: String) {
+        val clean = name.trim().take(16)
+        if (clean.isEmpty()) return
+        prefs.nickname = clean
+        _nickname.value = clean
+        viewModelScope.launch {
+            runCatching { leaderboard.updateNickname(clean, todayKey()) }
+        }
+    }
+
+    /** Reload today's Daily board. Failures surface as an error, never a crash. */
+    fun refreshDailyBoard() {
+        viewModelScope.launch { loadDailyBoard() }
+    }
+
+    /** Reload the Adventure board. */
+    fun refreshAdventureBoard() {
+        viewModelScope.launch {
+            _adventureBoard.value = LeaderboardState.Loading
+            runCatching { leaderboard.uid() }.onSuccess { _myUid.value = it }
+            _adventureBoard.value = runCatching { leaderboard.fetchAdventure() }.fold(
+                onSuccess = { LeaderboardState.Ready(it) },
+                onFailure = { LeaderboardState.Error(it.message ?: "Couldn't load leaderboard") }
+            )
+        }
+    }
+
+    private suspend fun loadDailyBoard() {
+        _dailyBoard.value = LeaderboardState.Loading
+        runCatching { leaderboard.uid() }.onSuccess { _myUid.value = it }
+        _dailyBoard.value = runCatching { leaderboard.fetchDaily(todayKey()) }.fold(
+            onSuccess = { LeaderboardState.Ready(it) },
+            onFailure = { LeaderboardState.Error(it.message ?: "Couldn't load leaderboard") }
+        )
+    }
+
+    /** Submit, then reload so the player immediately sees their own row. */
+    private fun submitDailyScore(dateKey: String, timeSeconds: Int, turns: Int, stars: Int) {
+        viewModelScope.launch {
+            runCatching {
+                leaderboard.submitDaily(dateKey, prefs.nickname, timeSeconds, turns, stars)
+            }
+            loadDailyBoard()
+        }
+    }
+
+    /** Push the player's rolling Adventure totals (levels / stars / time / turns). */
+    private fun submitAdventureScore() {
+        val last = prefs.lastCompletedAdventureLevel
+        var stars = 0
+        var time = 0
+        var turns = 0
+        for (lvl in AdventureLevels.all) {
+            if (lvl.number > last) continue
+            stars += prefs.getStars(lvl.number)
+            time += prefs.getBestTime(lvl.number) ?: 0
+            turns += prefs.getBestTurns(lvl.number) ?: 0
+        }
+        viewModelScope.launch {
+            runCatching {
+                leaderboard.submitAdventure(prefs.nickname, last, stars, time, turns)
+            }
+        }
     }
 
     // ── Ad-free window (bought with gems) ───────────────────────────────────────
@@ -263,6 +353,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (!prefs.isDailyDone(key)) {
                 prefs.recordDaily(key, stars, elapsed)
                 addGems(DAILY_REWARD_GEMS)
+                submitDailyScore(key, elapsed, _turnCount.value, stars)
             }
             feedback.onWin()
             return
@@ -271,11 +362,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (currentMode == "adventure") {
             prefs.completeAdventureLevel(currentLevel)
             prefs.updateBestTime(currentLevel, elapsed)
+            prefs.updateBestTurns(currentLevel, _turnCount.value)
             val spec = _adventureLevel.value
             _lastStars.value = if (spec != null) {
                 StarRating.stars(elapsed, _turnCount.value, spec.targetSeconds, spec.maxTurns)
             } else 0
             prefs.updateStars(currentLevel, _lastStars.value)
+            submitAdventureScore()
             checkAchievements(elapsed)
         } else {
             // Classic completions

@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -37,7 +38,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -141,6 +145,7 @@ fun HomeScreen(
     onClassic: () -> Unit,
     onAdventure: () -> Unit,
     onDaily: () -> Unit,
+    onLeaderboard: () -> Unit,
     onAchievements: () -> Unit,
     vm: GameViewModel = viewModel()
 ) {
@@ -173,14 +178,23 @@ fun HomeScreen(
                 .padding(16.dp)
         )
 
-        // Settings button top-right
-        IconButton(
-            onClick = { showSettings = true },
+        // Leaderboard + Settings, top-right
+        Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(16.dp)
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
+            IconButton(onClick = onLeaderboard) {
+                Icon(
+                    Icons.Default.Leaderboard,
+                    contentDescription = "Leaderboard",
+                    tint = Color.White
+                )
+            }
+            IconButton(onClick = { showSettings = true }) {
+                Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White)
+            }
         }
 
         Column(
@@ -939,6 +953,8 @@ private fun SettingsDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                NicknameRow(vm = vm)
+
                 AdFreeRow(
                     gems = gems,
                     adsFreeUntil = adsFreeUntil,
@@ -963,6 +979,45 @@ private fun SettingsDialog(
             }
         }
     )
+}
+
+/** Settings row: edit the public leaderboard nickname. */
+@Composable
+private fun NicknameRow(vm: GameViewModel) {
+    val current by vm.nickname.collectAsStateWithLifecycle()
+    var draft by remember(current) { mutableStateOf(current) }
+    val changed = draft.trim() != current && draft.isNotBlank()
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("🏅  Leaderboard name", color = Gold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(
+            "Shown publicly to all players.",
+            color = Color.White.copy(alpha = 0.7f),
+            fontSize = 12.sp
+        )
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { if (it.length <= 16) draft = it },
+            singleLine = true,
+            textStyle = LocalTextStyle.current.copy(fontSize = 14.sp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = Blue,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
+                cursorColor = Blue
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (changed) {
+            TextButton(
+                onClick = { vm.setNickname(draft) },
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                Text("Save name", color = Blue, fontSize = 14.sp)
+            }
+        }
+    }
 }
 
 /** Settings row: buy an ad-free window with gems, or show time remaining. */
