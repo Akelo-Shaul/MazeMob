@@ -12,10 +12,13 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep line numbers so Play Console can deobfuscate crash stack traces
+# (the mapping file is bundled into the .aab automatically by AGP).
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Leaderboard models. Field access goes through explicit string keys today, but
+# keep the names so a future switch to DocumentSnapshot.toObject() (which maps
+# fields by reflection) doesn't silently start returning empty rows.
+-keep class com.shaulakelo.mazemob.leaderboard.DailyEntry { *; }
+-keep class com.shaulakelo.mazemob.leaderboard.AdventureEntry { *; }
