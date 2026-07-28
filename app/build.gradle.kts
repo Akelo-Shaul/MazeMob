@@ -17,8 +17,8 @@ android {
         applicationId = "com.shaulakelo.mazemob"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 8
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,7 +33,10 @@ android {
             )
         }
         release {
-            isMinifyEnabled = false
+            // R8: shrink + obfuscate + optimize. Play Console flags a bundle built
+            // without it ("No R8 metadata included").
+            isMinifyEnabled = true
+            isShrinkResources = true
             manifestPlaceholders["admobAppId"] = "ca-app-pub-5747363774831713~5130602397"
             buildConfigField(
                 "String",

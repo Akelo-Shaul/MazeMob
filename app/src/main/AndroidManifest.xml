@@ -6,6 +6,9 @@
     <!-- Leaderboards (Firestore) + ads. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Declared explicitly so the Play Console advertising ID declaration matches
+         the bundle; without it AdMob's advertising identifier is zeroed out. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 
     <application
         android:allowBackup="true"
