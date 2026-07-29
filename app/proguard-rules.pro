@@ -17,6 +17,15 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
+# Room databases are instantiated reflectively (newInstance() on the generated
+# _Impl subclass), so the no-arg constructor has to survive. room-runtime 2.2.5
+# arrives transitively via WorkManager (Play Services Ads) and its consumer rule
+# is the pre-2.3 one that keeps the class but not its members — R8 then strips
+# the constructor and WorkManager's startup initializer dies with
+# "Failed to create an instance of androidx.work.impl.WorkDatabase", killing the
+# process before any of our code runs. This is the rule Room 2.3+ ships itself.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+
 # Leaderboard models. Field access goes through explicit string keys today, but
 # keep the names so a future switch to DocumentSnapshot.toObject() (which maps
 # fields by reflection) doesn't silently start returning empty rows.
